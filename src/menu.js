@@ -1,0 +1,188 @@
+/* Menus and screen state: the start menu, the in-game menu, the sound setting.
+   No browser objects are used here, so it runs in Node for tests. */
+(function (root) {
+  'use strict';
+
+  var LAYOUT = {
+    ITEM_W: 220,
+    ITEM_H: 44,
+    ITEM_GAP: 12,
+    START_Y: 320,     // first choice of the start menu
+    PAUSE_Y: 200,     // first entry of the menu opened with Escape
+    OVER_Y: 400,      // first entry of the menu on the game over screen
+    BANNER_Y: 70,
+    BANNER_SCALE: 0.9
+  };
+  var WIDTH = 480;
+
+  function build(entries, startY) {
+    return entries.map(function (e, i) {
+      return {
+        id: e.id,
+        label: e.label,
+        x: (WIDTH - LAYOUT.ITEM_W) / 2,
+        y: startY + i * (LAYOUT.ITEM_H + LAYOUT.ITEM_GAP),
+        w: LAYOUT.ITEM_W,
+        h: LAYOUT.ITEM_H
+      };
+    });
+  }
+
+  function startItems() {
+    return build([{ id: 'kiro', label: 'Kiro' }, { id: 'danieli', label: 'Danieli' }], LAYOUT.START_Y);
+  }
+
+  // The same menu in a round and on the game over screen; Resume only while a round can go on.
+  function gameItems(over, sound) {
+    var entries = [];
+    if (!over) entries.push({ id: 'resume', label: 'Resume' });
+    entries.push({ id: 'restart', label: 'Restart' });
+    entries.push({ id: 'back', label: 'Back to the menu' });
+    entries.push({ id: 'sound', label: sound ? 'Sound: on' : 'Sound: off' });
+    return build(entries, over ? LAYOUT.OVER_Y : LAYOUT.PAUSE_Y);
+  }
+
+  function hit(items, x, y) {
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      if (x >= it.x && x < it.x + it.w && y >= it.y && y < it.y + it.h) return it.id;
+    }
+    return null;
+  }
+
+  function drawItems(ctx, items, deco) {
+    ctx.textAlign = 'center';
+    items.forEach(function (it) {
+      if (deco && deco.button && deco.button(ctx, it, deco.hover === it.id)) return;
+      ctx.fillStyle = '#3a3f4b';
+      ctx.fillRect(it.x, it.y, it.w, it.h);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 22px sans-serif';
+      ctx.fillText(it.label, it.x + it.w / 2, it.y + it.h / 2 + 8);
+    });
+  }
+
+  // assets may be null or miss the banner: the title is then written as text.
+  function drawStartMenu(ctx, assets, c, deco) {
+    ctx.fillStyle = '#1b1b2f';
+    ctx.fillRect(0, 0, c.WIDTH, c.HEIGHT);
+    if (deco && deco.backdrop) deco.backdrop(ctx, c);
+    var banner = assets && assets.get('ui_danieli');
+    if (banner) {
+      var w = (banner.naturalWidth || banner.width) * LAYOUT.BANNER_SCALE;
+      var h = (banner.naturalHeight || banner.height) * LAYOUT.BANNER_SCALE;
+      ctx.drawImage(banner, (c.WIDTH - w) / 2, LAYOUT.BANNER_Y, w, h);
+    } else {
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 40px sans-serif';
+      ctx.fillText('Flappy Kiro', c.WIDTH / 2, LAYOUT.BANNER_Y + 60);
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 24px sans-serif';
+    ctx.fillText('Choose a version', c.WIDTH / 2, LAYOUT.START_Y - 24);
+    drawItems(ctx, startItems(), deco);
+  }
+
+  function drawGameMenu(ctx, items, over, deco) {
+    if (!over) {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+      ctx.fillRect(0, 0, 480, 640);
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 36px sans-serif';
+      ctx.fillText('Paused', 240, LAYOUT.PAUSE_Y - 30);
+    }
+    drawItems(ctx, items, deco);
+  }
+
+  // deps: { Game (the game.js module), random, masks, play(name) } where play is called with
+  // 'jump' or 'over' only while the sound is on.
+  function createController(deps) {
+    var Game = deps.Game;
+    var c = Game.CONFIG;
+    var ctl = { screen: 'start', version: null, game: null, menuOpen: false, sound: true };
+
+    function newGame(version) {
+      var random = deps.random || Math.random;
+      if (version === 'danieli') {
+        return Game.createGame({
+          random: random, lives: c.LIVES, stars: true, looks: c.LOOKS,
+          outline: deps.masks || null, frames: c.BIRD_FRAMES
+        });
+      }
+      return Game.createGame({ random: random });
+    }
+
+    function sfx(name) {
+      if (ctl.sound && deps.play) deps.play(name);
+    }
+
+    ctl.menuVisible = function () {
+      return ctl.screen === 'game' && (ctl.menuOpen || ctl.game.state === 'over');
+    };
+
+    ctl.items = function () {
+      if (ctl.screen === 'start') return startItems();
+      return gameItems(ctl.game.state === 'over', ctl.sound);
+    };
+
+    ctl.click = function (x, y) {
+      if (ctl.screen === 'game' && !ctl.menuVisible()) return null;
+      var id = hit(ctl.items(), x, y);
+      if (!id) return null;
+      if (ctl.screen === 'start') {
+        ctl.version = id;
+        ctl.game = newGame(id);
+        ctl.screen = 'game';
+        ctl.menuOpen = false;
+      } else if (id === 'resume') {
+        ctl.menuOpen = false;
+      } else if (id === 'restart') {
+        ctl.game.reset();
+        ctl.menuOpen = false;
+      } else if (id === 'back') {
+        ctl.screen = 'start';
+        ctl.version = null;
+        ctl.game = null;
+        ctl.menuOpen = false;
+      } else if (id === 'sound') {
+        ctl.sound = !ctl.sound;
+      }
+      return id;
+    };
+
+    // code is 'Space' or 'Escape'.
+    ctl.key = function (code, nowMs) {
+      if (ctl.screen !== 'game') return null;
+      if (code === 'Escape') {
+        if (ctl.game.state === 'over') return null;
+        ctl.menuOpen = !ctl.menuOpen;
+        return ctl.menuOpen ? 'menu-open' : 'menu-close';
+      }
+      if (code === 'Space' && !ctl.menuOpen) {
+        var result = ctl.game.press(nowMs);
+        if (result) sfx('jump');
+        return result;
+      }
+      return null;
+    };
+
+    ctl.update = function (dt, nowMs) {
+      if (ctl.screen !== 'game' || ctl.menuOpen) return null;
+      var result = ctl.game.update(dt, nowMs);
+      if (result === 'over') sfx('over');
+      return result;
+    };
+
+    return ctl;
+  }
+
+  var api = {
+    LAYOUT: LAYOUT, startItems: startItems, gameItems: gameItems, hit: hit,
+    drawStartMenu: drawStartMenu, drawGameMenu: drawGameMenu, createController: createController
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.FlappyMenu = api;
+})(typeof window !== 'undefined' ? window : this);

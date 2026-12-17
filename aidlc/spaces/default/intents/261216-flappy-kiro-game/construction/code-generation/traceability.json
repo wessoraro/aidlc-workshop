@@ -1,0 +1,41 @@
+{
+  "stage": "code-generation",
+  "upstream_ids": [
+    "FR1.1",
+    "FR1.2",
+    "FR1.3",
+    "FR2.1",
+    "FR2.2",
+    "FR2.3",
+    "FR3.1",
+    "FR3.2",
+    "FR4.1",
+    "FR4.2",
+    "FR4.3",
+    "FR5.1",
+    "FR5.2",
+    "FR6.1",
+    "FR6.2",
+    "FR7.1",
+    "NFR1"
+  ],
+  "coverage": [
+    { "id": "FR1.1", "status": "OK", "target": "src/game.js" },
+    { "id": "FR1.2", "status": "OK", "target": "src/game.js" },
+    { "id": "FR1.3", "status": "OK", "target": "src/game.js" },
+    { "id": "FR2.1", "status": "OK", "target": "src/game.js" },
+    { "id": "FR2.2", "status": "OK", "target": "src/game.js" },
+    { "id": "FR2.3", "status": "OK", "target": "src/game.js" },
+    { "id": "FR3.1", "status": "OK", "target": "src/game.js" },
+    { "id": "FR3.2", "status": "OK", "target": "src/main.js" },
+    { "id": "FR4.1", "status": "OK", "target": "src/game.js" },
+    { "id": "FR4.2", "status": "OK", "target": "src/game.js" },
+    { "id": "FR4.3", "status": "OK", "target": "src/main.js" },
+    { "id": "FR5.1", "status": "OK", "target": "src/game.js" },
+    { "id": "FR5.2", "status": "OK", "target": "src/game.js" },
+    { "id": "FR6.1", "status": "OK", "target": "src/game.js" },
+    { "id": "FR6.2", "status": "OK", "target": "src/game.js" },
+    { "id": "FR7.1", "status": "OK", "target": "src/main.js" },
+    { "id": "NFR1", "status": "OK", "target": "index.html" }
+  ]
+}

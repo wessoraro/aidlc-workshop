@@ -1,0 +1,42 @@
+{
+  "stage": "code-generation",
+  "upstream_ids": [
+    "FR1.1", "FR1.2", "FR1.3",
+    "FR2.1", "FR2.2", "FR2.3", "FR2.4",
+    "FR3.1", "FR3.2", "FR3.3", "FR3.4", "FR3.5", "FR3.6",
+    "FR4.1", "FR4.2", "FR4.3",
+    "FR5.1", "FR5.2", "FR5.3",
+    "FR6.1",
+    "FR7.1", "FR7.2", "FR7.3", "FR7.4",
+    "NFR1", "NFR2", "NFR3"
+  ],
+  "coverage": [
+    { "id": "FR1.1", "status": "OK", "target": "src/menu.js" },
+    { "id": "FR1.2", "status": "OK", "target": "src/menu.js" },
+    { "id": "FR1.3", "status": "OK", "target": "src/main.js" },
+    { "id": "FR2.1", "status": "OK", "target": "src/menu.js" },
+    { "id": "FR2.2", "status": "OK", "target": "src/menu.js" },
+    { "id": "FR2.3", "status": "OK", "target": "src/menu.js" },
+    { "id": "FR2.4", "status": "OK", "target": "src/menu.js" },
+    { "id": "FR3.1", "status": "OK", "target": "src/theme.js" },
+    { "id": "FR3.2", "status": "OK", "target": "src/game.js" },
+    { "id": "FR3.3", "status": "OK", "target": "src/theme.js" },
+    { "id": "FR3.4", "status": "OK", "target": "src/theme.js" },
+    { "id": "FR3.5", "status": "OK", "target": "src/theme.js" },
+    { "id": "FR3.6", "status": "OK", "target": "src/theme.js" },
+    { "id": "FR4.1", "status": "OK", "target": "src/game.js" },
+    { "id": "FR4.2", "status": "OK", "target": "src/game.js" },
+    { "id": "FR4.3", "status": "OK", "target": "src/game.js" },
+    { "id": "FR5.1", "status": "OK", "target": "src/game.js" },
+    { "id": "FR5.2", "status": "OK", "target": "src/game.js" },
+    { "id": "FR5.3", "status": "OK", "target": "src/theme.js" },
+    { "id": "FR6.1", "status": "OK", "target": "src/theme.js" },
+    { "id": "FR7.1", "status": "OK", "target": "src/game.js" },
+    { "id": "FR7.2", "status": "OK", "target": "src/game.js" },
+    { "id": "FR7.3", "status": "OK", "target": "src/game.js" },
+    { "id": "FR7.4", "status": "OK", "target": "src/menu.js" },
+    { "id": "NFR1", "status": "OK", "target": "index.html" },
+    { "id": "NFR2", "status": "OK", "target": "test/danieli.test.js" },
+    { "id": "NFR3", "status": "OK", "target": "src/theme.js" }
+  ]
+}
