@@ -228,6 +228,81 @@
     return true;
   }
 
+  // A floating shield bubble where a shield waits in a gap (x, y is its middle).
+  function shieldItem(ctx, x, y, now) {
+    if (!fancy(ctx) || typeof ctx.arc !== 'function') return;
+    var by = y + Math.sin((now || 0) / 260) * 4;
+    var g = ctx.createRadialGradient(x - 5, by - 6, 2, x, by, 22);
+    g.addColorStop(0, 'rgba(210,250,255,0.95)');
+    g.addColorStop(0.6, 'rgba(70,200,255,0.55)');
+    g.addColorStop(1, 'rgba(70,200,255,0.12)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, by, 22, 0, 6.2832);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    // the shield sign
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(x - 9, by - 9);
+    ctx.lineTo(x + 9, by - 9);
+    ctx.lineTo(x + 9, by + 1);
+    ctx.quadraticCurveTo(x + 9, by + 9, x, by + 12);
+    ctx.quadraticCurveTo(x - 9, by + 9, x - 9, by + 1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(40,150,230,0.9)';
+    ctx.fillRect(x - 1.5, by - 6, 3, 13);
+  }
+
+  // The bubble around Ghosty while he holds a shield. blink: it flickers in the last moments after a hit.
+  function shieldAura(ctx, ghost, now) {
+    if (!fancy(ctx) || typeof ctx.arc !== 'function' || !ghost) return;
+    var cx = ghost.x + ghost.w / 2, cy = ghost.y + ghost.h / 2;
+    var r = Math.max(ghost.w, ghost.h) * 0.75 + Math.sin((now || 0) / 180) * 2;
+    var g = ctx.createRadialGradient(cx, cy, r * 0.5, cx, cy, r);
+    g.addColorStop(0, 'rgba(110,220,255,0.05)');
+    g.addColorStop(1, 'rgba(110,220,255,0.45)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, 6.2832);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(200,245,255,0.9)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  var MEDAL_COLORS = {
+    gold: ['#ffe27a', '#e0a800', '#8a6400'],
+    silver: ['#f2f4f8', '#aab2c0', '#59606e'],
+    bronze: ['#f0b27a', '#c27a3a', '#6e3f14']
+  };
+
+  // A round medal with a star in it; name is 'gold', 'silver' or 'bronze'.
+  function medal(ctx, x, y, r, name) {
+    var col = MEDAL_COLORS[name];
+    if (!col || typeof ctx.arc !== 'function') return;
+    ctx.fillStyle = col[2];
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, 6.2832);
+    ctx.fill();
+    ctx.fillStyle = col[1];
+    ctx.beginPath();
+    ctx.arc(x, y, r - 3, 0, 6.2832);
+    ctx.fill();
+    ctx.fillStyle = col[0];
+    ctx.beginPath();
+    for (var i = 0; i < 10; i++) {
+      var rad = i % 2 === 0 ? r * 0.62 : r * 0.28;
+      var a = -Math.PI / 2 + i * Math.PI / 5;
+      var px = x + Math.cos(a) * rad, py = y + Math.sin(a) * rad;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
   // Particles, pop-ups, shake and flash. random: number source in [0, 1) (default Math.random).
   function createFx(random) {
     var rnd = random || Math.random;
@@ -265,11 +340,41 @@
       var x = ghost.x + ghost.w / 2, y = ghost.y + ghost.h / 2;
       var n = final ? 46 : 26;
       for (var i = 0; i < n; i++) spark(x, y, final ? 340 : 240, 0.9, 5, i % 3 === 0 ? '255,255,255' : '255,120,90', 400, i % 2 === 0);
+      fx.flashColor = '255,60,60';
       fx.shakeLeft = final ? 0.5 : 0.3;
       fx.shakeMag = final ? 14 : 8;
       fx.flashLeft = final ? 0.45 : 0.25;
     };
 
+    // A star or a shield picked up: a ring of sparkles. kind: 'star' (gold) or 'shield' (blue).
+    fx.sparkle = function (x, y, kind) {
+      var color = kind === 'shield' ? '120,230,255' : '255,215,64';
+      for (var i = 0; i < 22; i++) spark(x, y, 190, 0.7, 4, i % 4 === 0 ? '255,255,255' : color, 40, true);
+    };
+
+    // The shield takes a hit: blue burst, small shake and a blue flash.
+    fx.shieldBreak = function (ghost) {
+      if (!ghost) return;
+      var x = ghost.x + ghost.w / 2, y = ghost.y + ghost.h / 2;
+      for (var i = 0; i < 34; i++) spark(x, y, 280, 0.8, 4.5, i % 3 === 0 ? '255,255,255' : '120,230,255', 120, true);
+      fx.flashColor = '120,230,255';
+      fx.shakeLeft = 0.2;
+      fx.shakeMag = 6;
+      fx.flashLeft = 0.25;
+    };
+
+    // A new record: coloured paper falling over the whole screen.
+    fx.confetti = function () {
+      var colors = ['255,215,64', '120,230,255', '255,120,160', '160,255,160', '200,160,255'];
+      for (var i = 0; i < 70; i++) {
+        fx.particles.push({
+          x: rnd() * 480, y: -10 - rnd() * 60, vx: (rnd() - 0.5) * 120, vy: 60 + rnd() * 120,
+          life: 1.6 + rnd() * 0.8, max: 2.4, size: 3 + rnd() * 3,
+          color: colors[i % colors.length], grav: 160, add: false
+        });
+      }
+      while (fx.particles.length > 400) fx.particles.shift();
+    };
     fx.update = function (dt, game) {
       var i;
       for (i = fx.particles.length - 1; i >= 0; i--) {
@@ -350,7 +455,8 @@
   var api = {
     fancy: fancy, createFx: createFx, nightBackdrop: nightBackdrop, shadeWalls: shadeWalls,
     groundDecor: groundDecor, daySky: daySky, baseShadows: baseShadows, ghostGlow: ghostGlow, vignette: vignette,
-    speedLines: speedLines, button: button, roundRect: roundRect
+    speedLines: speedLines, button: button, roundRect: roundRect,
+    shieldItem: shieldItem, shieldAura: shieldAura, medal: medal
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FlappyFx = api;

@@ -51,7 +51,7 @@
     HEART_X: 10,
     HEART_Y: 12,
     OVER_PLATE_SCALE: 0.9,
-    OVER_PLATE_Y: 170
+    OVER_PLATE_Y: 120
   };
 
   // Where the parts sit in each picture, in picture pixels (measured on the 185 px wide pipe files).
@@ -352,7 +352,7 @@
     ctx.textAlign = 'center';
     if (game.state === 'ready') {
       ctx.font = 'bold 24px sans-serif';
-      ctx.fillText('Press space to start', c.WIDTH / 2, c.HEIGHT / 2 + 80);
+      ctx.fillText('Tap or press space to start', c.WIDTH / 2, c.HEIGHT / 2 + 80);
     } else if (game.state === 'over') {
       var plate = assets.get('ui_game_over');
       if (plate) {
@@ -360,12 +360,12 @@
         ctx.drawImage(plate, (c.WIDTH - w) / 2, LOOK.OVER_PLATE_Y, w, h);
       } else {
         ctx.font = 'bold 48px sans-serif';
-        ctx.fillText('game over', c.WIDTH / 2, c.HEIGHT / 2 - 20);
+        ctx.fillText('game over', c.WIDTH / 2, c.HEIGHT / 2 - 70);
       }
       ctx.font = 'bold 32px sans-serif';
       ctx.fillText('Score: ' + game.score, c.WIDTH / 2, c.HEIGHT / 2 + 30);
-      ctx.font = '20px sans-serif';
-      ctx.fillText('Press space to play again', c.WIDTH / 2, c.HEIGHT / 2 + 70);
+      ctx.font = '16px sans-serif';
+      ctx.fillText('Tap or press space to play again', c.WIDTH / 2, c.HEIGHT / 2 + 82);
     }
   }
 

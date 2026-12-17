@@ -9,7 +9,7 @@
     ITEM_GAP: 12,
     START_Y: 320,     // first choice of the start menu
     PAUSE_Y: 200,     // first entry of the menu opened with Escape
-    OVER_Y: 400,      // first entry of the menu on the game over screen
+    OVER_Y: 412,      // first entry of the menu on the game over screen
     BANNER_Y: 70
   };
   var WIDTH = 480;
@@ -88,7 +88,7 @@
     drawItems(ctx, items, deco);
   }
 
-  // deps: { Game (the game.js module), random, masks, play(name) } where play is called with
+  // deps: { Game (the game.js module), random, masks, shields (true to put shields in the walls), play(name) } where play is called with
   // 'jump' or 'over' only while the sound is on.
   function createController(deps) {
     var Game = deps.Game;
@@ -100,10 +100,11 @@
       if (version === 'acciaio') {
         return Game.createGame({
           random: random, lives: c.LIVES, stars: true, looks: c.LOOKS,
-          outline: deps.masks || null, frames: c.BIRD_FRAMES
+          outline: deps.masks || null, frames: c.BIRD_FRAMES,
+          shields: !!deps.shields, shieldRandom: deps.shieldRandom
         });
       }
-      return Game.createGame({ random: random });
+      return Game.createGame({ random: random, shields: !!deps.shields, shieldRandom: deps.shieldRandom });
     }
 
     function sfx(name) {

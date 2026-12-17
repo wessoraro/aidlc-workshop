@@ -7,6 +7,7 @@
   var Theme = isNode ? require('./theme.js') : root.FlappyTheme;
   var Menu = isNode ? require('./menu.js') : root.FlappyMenu;
   var Fx = isNode ? require('./fx.js') : root.FlappyFx;
+  var Records = isNode ? require('./records.js') : root.FlappyRecords;
   // The bird outline data is made ahead of time. Without the file the Acciaio version still plays.
   var Masks = null;
   if (isNode) {
@@ -49,6 +50,8 @@
 
     var gy = g.y;
     if (pretty && game.state === 'ready') gy += Math.sin(now / 260) * 5; // idle hover
+    var dim = !!(game.blinkHidden && game.blinkHidden()); // flickers after a hit that a shield took
+    if (dim) ctx.globalAlpha = 0.3;
     if (pretty) Fx.ghostGlow(ctx, g.x + g.size / 2, gy + g.size / 2, 58);
     if (images && images.ghost) {
       if (pretty && typeof ctx.rotate === 'function' && game.state !== 'ready') {
@@ -66,6 +69,7 @@
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(g.x, gy, g.size, g.size);
     }
+    if (dim) ctx.globalAlpha = 1;
     if (pretty) Fx.speedLines(ctx, game, now);
 
     if (pretty && game.state === 'over') {
@@ -86,11 +90,11 @@
       ctx.fillText('Tap or press space to start', c.WIDTH / 2, c.HEIGHT / 2 + 80);
     } else if (game.state === 'over') {
       ctx.font = 'bold 48px sans-serif';
-      ctx.fillText('game over', c.WIDTH / 2, c.HEIGHT / 2 - 20);
+      ctx.fillText('game over', c.WIDTH / 2, c.HEIGHT / 2 - 70);
       ctx.font = 'bold 32px sans-serif';
       ctx.fillText('Score: ' + game.score, c.WIDTH / 2, c.HEIGHT / 2 + 30);
-      ctx.font = '20px sans-serif';
-      ctx.fillText('Tap or press space to play again', c.WIDTH / 2, c.HEIGHT / 2 + 70);
+      ctx.font = '16px sans-serif';
+      ctx.fillText('Tap or press space to play again', c.WIDTH / 2, c.HEIGHT / 2 + 82);
     }
     if (pretty) {
       ctx.shadowColor = 'rgba(0, 0, 0, 0)';
@@ -119,6 +123,15 @@
     [0, 1]
   ];
 
+  // Short sounds made with Web Audio, so no sound files are needed: notes are [frequency in Hz, seconds, optional end frequency].
+  var SFX = {
+    star: { type: 'square', vol: 0.05, notes: [[880, 0.07], [1320, 0.12]] },
+    shield: { type: 'sine', vol: 0.12, notes: [[523, 0.07], [784, 0.07], [1047, 0.18]] },
+    'break': { type: 'sawtooth', vol: 0.07, notes: [[300, 0.25, 80]] },
+    life: { type: 'sawtooth', vol: 0.07, notes: [[220, 0.2, 90]] },
+    medal: { type: 'triangle', vol: 0.12, notes: [[784, 0.1], [1047, 0.1], [1319, 0.25]] },
+    record: { type: 'triangle', vol: 0.14, notes: [[523, 0.09], [659, 0.09], [784, 0.09], [1047, 0.09], [1319, 0.3]] }
+  };
   // The tune plays only during a running game with the sound on and no menu open.
   function musicWanted(ctl) {
     return !!(ctl && ctl.screen === 'game' && ctl.sound && !ctl.menuOpen &&
@@ -132,6 +145,7 @@
     var nextTime = 0;
     var failed = false;
     var AHEAD = 0.3;
+    var sfxUntil = 0;
 
     function note(freq, start, len) {
       var osc = ac.createOscillator();
@@ -147,7 +161,34 @@
       osc.stop(start + len);
     }
 
+    function tone(freq, start, len, type, vol, endFreq) {
+      var osc = ac.createOscillator();
+      var gain = ac.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, start);
+      if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, start + len);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(vol, start + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + len);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(start);
+      osc.stop(start + len + 0.02);
+    }
+
     return {
+      // Plays one of the SFX sounds. Any failure is ignored.
+      play: function (name) {
+        var s = SFX[name];
+        if (failed || !AudioCtx || !s) return;
+        try {
+          if (!ac) ac = new AudioCtx();
+          if (ac.state === 'suspended') ac.resume();
+          var t = ac.currentTime + 0.01;
+          s.notes.forEach(function (n) { tone(n[0], t, n[1], s.type, s.vol, n[2]); t += n[1]; });
+          sfxUntil = Math.max(sfxUntil, t);
+        } catch (e) { failed = true; }
+      },
       // Call from a tap or key press: phones only let sound start from a user action.
       unlock: function () {
         try {
@@ -164,7 +205,7 @@
             ac = new AudioCtx();
           }
           if (!wanted) {
-            if (ac.state === 'running') ac.suspend();
+            if (ac.state === 'running' && ac.currentTime >= sfxUntil) ac.suspend();
             return;
           }
           if (ac.state === 'suspended') {
@@ -210,6 +251,41 @@
     }
     return ctl.key('Space', nowMs);
   }
+  // Shields lying in the gaps and the bubble around Ghosty while he holds one (real canvas only).
+  function drawShields(ctx, game, now) {
+    var i, w, p;
+    for (i = 0; i < game.walls.length; i++) {
+      w = game.walls[i];
+      if (w.shield && !w.shield.taken) {
+        p = game.starPos(w);
+        Fx.shieldItem(ctx, p.x, p.y, now);
+      }
+    }
+    if (game.shield) Fx.shieldAura(ctx, game.ghost, now);
+  }
+
+  // The best score, the medal and the new record notice on the game over screen (real canvas only).
+  // result: { best, isNew, medal } from the records.
+  function drawResult(ctx, result) {
+    var cx = 240;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 2;
+    if (result.medal) Fx.medal(ctx, result.isNew ? 170 : cx, 296, 28, result.medal);
+    if (result.isNew) {
+      ctx.fillStyle = '#ffd740';
+      ctx.font = 'bold 24px sans-serif';
+      ctx.textAlign = result.medal ? 'left' : 'center';
+      ctx.fillText('NEW RECORD!', result.medal ? 208 : cx, 304);
+      ctx.textAlign = 'center';
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '20px sans-serif';
+    ctx.fillText('Best: ' + result.best, cx, 378);
+    ctx.restore();
+  }
   // Draws the whole screen for the controller's current state.
   // assets: the Acciaio pictures (or null); images: the Kiro pictures ({ ghost }).
   // ex (optional): { fx, hover } for the effects and the highlighted menu entry on a real canvas.
@@ -240,12 +316,14 @@
     } else {
       drawFrame(ctx, ctl.game, images, pretty ? { now: now } : undefined);
     }
+    if (pretty) drawShields(ctx, ctl.game, now);
     if (pretty) ex.fx.drawParticles(ctx);
     if (pretty) ex.fx.end(ctx, begun);
     if (pretty) {
       Fx.vignette(ctx, Game.CONFIG);
       ex.fx.drawFlash(ctx, Game.CONFIG);
     }
+    if (pretty && ex.result && ctl.game.state === 'over') drawResult(ctx, ex.result);
     if (ex && ctl.screen === 'game' && !ctl.menuVisible()) drawPause(ctx);
     if (ctl.menuVisible()) Menu.drawGameMenu(ctx, ctl.items(), ctl.game.state === 'over', deco || undefined);
   }
@@ -264,11 +342,19 @@
     var fx = Fx.createFx();
     var music = createMusic(root.AudioContext || root.webkitAudioContext);
     var hover = null;
-    var track = { game: null, score: 0 };
+    var track = { game: null, score: 0, stars: 0, shields: 0, state: null, result: null };
+    var records = Records.createRecords((function () { try { return root.localStorage; } catch (e) { return null; } })());
+    // Sounds follow the sound setting of the menu.
+    function sfx(name, delayMs) {
+      if (!name || !ctl.sound) return;
+      if (delayMs) setTimeout(function () { if (ctl.sound) music.play(name); }, delayMs);
+      else music.play(name);
+    }
 
     var ctl = Menu.createController({
       Game: Game,
       masks: Masks,
+      shields: true,
       play: function (name) { playSound(name === 'jump' ? jump : gameOver); }
     });
 
@@ -276,6 +362,7 @@
       if (e.code !== 'Space' && e.code !== 'Escape') return;
       e.preventDefault();
       if (e.repeat) return;
+      music.unlock();
       var result = ctl.key(e.code, performance.now());
       if (result === 'restart') fx.clear();
       if (result === 'flap' || result === 'start' || result === 'restart') fx.flap(ctl.game.ghost);
@@ -308,9 +395,13 @@
       last = now;
       var result = ctl.update(dt, now);
       if (result === 'lostLife' || result === 'over') fx.crash(ctl.game.ghost, result === 'over');
+      if (result === 'lostLife') sfx('life');
+      if (result === 'shieldBreak') { fx.shieldBreak(ctl.game.ghost); sfx('break'); }
       if (ctl.game !== track.game) {
         track.game = ctl.game;
         track.score = ctl.game ? ctl.game.score : 0;
+        track.stars = 0;
+        track.shields = 0;
         fx.clear();
       } else if (ctl.game) {
         var ds = ctl.game.score - track.score;
@@ -319,16 +410,39 @@
           var gh = ctl.game.ghost;
           fx.point(gh.x + gh.w / 2, gh.y - 10, '+' + ds, ds >= 10);
         }
+        var cg = ctl.game;
+        if (cg.starsTaken > track.stars) {
+          var sp = cg.pickups[cg.pickups.length - 1];
+          if (sp) fx.sparkle(sp.x, sp.y, 'star');
+          sfx('star');
+        }
+        track.stars = cg.starsTaken;
+        if (cg.shieldsTaken > track.shields) {
+          var hp = cg.shieldPickups[cg.shieldPickups.length - 1];
+          if (hp) fx.sparkle(hp.x, hp.y, 'shield');
+          fx.point(cg.ghost.x + cg.ghost.w / 2, cg.ghost.y - 34, 'SHIELD', false);
+          sfx('shield');
+        }
+        track.shields = cg.shieldsTaken;
       }
+      // The round has just ended: keep the best score and cheer a record or a medal.
+      var st = ctl.game ? ctl.game.state : null;
+      if (st === 'over' && track.state !== 'over') {
+        track.result = records.submit(ctl.version, ctl.game.score);
+        if (track.result.isNew) { fx.confetti(); sfx('record', 700); }
+        else if (track.result.medal) sfx('medal', 700);
+      }
+      if (st !== 'over') track.result = null;
+      track.state = st;
       fx.update(dt, ctl.screen === 'game' && !ctl.menuOpen ? ctl.game : null);
       music.tick(musicWanted(ctl));
-      render(ctx, ctl, assets, images, now, { fx: fx, hover: hover });
+      render(ctx, ctl, assets, images, now, { fx: fx, hover: hover, result: track.result });
       requestAnimationFrame(loop);
     }
     requestAnimationFrame(loop);
   }
 
-  var api = { drawFrame: drawFrame, playSound: playSound, render: render, pointerPress: pointerPress, PAUSE: PAUSE, start: start, ASSETS: ASSETS, TUNE: TUNE, musicWanted: musicWanted, createMusic: createMusic };
+  var api = { drawFrame: drawFrame, playSound: playSound, render: render, pointerPress: pointerPress, PAUSE: PAUSE, start: start, ASSETS: ASSETS, TUNE: TUNE, SFX: SFX, musicWanted: musicWanted, createMusic: createMusic };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document !== 'undefined' && document.getElementById('game')) start();
 })(typeof window !== 'undefined' ? window : this);

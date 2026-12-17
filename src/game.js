@@ -29,6 +29,7 @@
     STAR_CHANCE: 1 / 8,    // chance that a new pair of walls carries a star
     STAR_POINTS: 10,       // bonus points for one star (the one place to change it)
     STAR_SIZE: 40,         // drawn and pick-up size of a star
+    SHIELD_CHANCE: 1 / 8,  // chance that a new pair of walls without a star carries a shield (shields option)
     GLOW_MS: 300,          // how long the glow stays where a star was picked up
     BIRD_W: 50,            // drawn size of the Acciaio bird; bird-masks.js is made for this size
     BIRD_H: 44,
@@ -42,6 +43,8 @@
   //   pickRandom  number source for wall looks and stars (default: random)
   //   lives       lives in a round (default 1)
   //   stars       true to put stars in about 1 of 8 gaps
+  //   shields     true to put shields in about 1 of 8 of the other gaps; a shield takes one hit and Ghosty blinks
+  //   shieldRandom  number source for shields (default Math.random; it never touches the gap heights)
   //   looks       list of wall look names to choose from, equal chance
   //   outline     bird masks ({ width, height, frames: [{ rows }] }) for pixel collisions
   //   frames      number of bird pictures to cycle (default: from outline, else 1)
@@ -71,7 +74,12 @@
       blinkWall: null,
       birdFrame: 0,
       flapTime: 0,
-      pickups: []
+      pickups: [],
+      shield: false,        // Ghosty holds a shield
+      starsTaken: 0,        // counters for the sounds and effects of the page
+      shieldsTaken: 0,
+      shieldBreaks: 0,
+      shieldPickups: []
     };
 
     var minGapY = c.GAP_MARGIN;
@@ -103,6 +111,7 @@
         wall.look = looks[Math.min(looks.length - 1, Math.floor(pick() * looks.length))];
       }
       if (options.stars && pick() < c.STAR_CHANCE) wall.star = { taken: false };
+      else if (options.shields && (options.shieldRandom || Math.random)() < c.SHIELD_CHANCE) wall.shield = { taken: false };
       game.walls.push(wall);
     }
 
@@ -125,6 +134,11 @@
       game.birdFrame = 0;
       game.flapTime = 0;
       game.pickups = [];
+      game.shield = false;
+      game.starsTaken = 0;
+      game.shieldsTaken = 0;
+      game.shieldBreaks = 0;
+      game.shieldPickups = [];
       game.ghost = {
         x: c.GHOST_X,
         y: startY(),
@@ -202,6 +216,15 @@
     // A collision costs a life and the game carries on: Ghosty and what he hit blink for BLINK_MS,
     // and while they blink he cannot be hit again. The last life ends the round.
     function loseLife(nowMs, hit) {
+      if (game.shield) { // the shield takes the hit: Ghosty blinks, loses no life, and the wall does not score
+        game.shield = false;
+        game.shieldBreaks += 1;
+        game.blinkLeft = c.BLINK_MS;
+        game.blinkWall = hit || null;
+        if (hit) hit.passed = true;
+        else game.ghost.vy = c.FLAP_VELOCITY;
+        return 'shieldBreak';
+      }
       if (game.lives > 1) {
         game.lives -= 1;
         game.blinkLeft = c.BLINK_MS;
@@ -240,10 +263,28 @@
         var p = game.starPos(w);
         if (g.x + g.w > p.x - half && g.x < p.x + half && g.y + g.h > p.y - half && g.y < p.y + half) {
           w.star.taken = true;
+          game.starsTaken += 1;
           game.score += c.STAR_POINTS;
           game.speed = speedFor(game.score);
           game.pickups.push({ x: p.x, y: p.y, at: nowMs || 0 });
           if (game.pickups.length > 8) game.pickups.shift();
+        }
+      }
+    }
+
+    function pickUpShields(nowMs) {
+      var g = game.ghost;
+      var half = c.STAR_SIZE / 2;
+      for (var i = 0; i < game.walls.length; i++) {
+        var w = game.walls[i];
+        if (!w.shield || w.shield.taken) continue;
+        var p = game.starPos(w);
+        if (g.x + g.w > p.x - half && g.x < p.x + half && g.y + g.h > p.y - half && g.y < p.y + half) {
+          w.shield.taken = true;
+          game.shield = true;
+          game.shieldsTaken += 1;
+          game.shieldPickups.push({ x: p.x, y: p.y, at: nowMs || 0 });
+          if (game.shieldPickups.length > 8) game.shieldPickups.shift();
         }
       }
     }
@@ -270,7 +311,7 @@
     };
 
     // Advance by dt seconds. Returns 'over' on the update that ends the round,
-    // 'lostLife' when a life is lost (play carries on while Ghosty blinks).
+    // 'lostLife' when a life is lost, 'shieldBreak' when a shield took the hit (play carries on while Ghosty blinks).
     game.update = function (dt, nowMs) {
       if (game.state !== 'playing') return null;
       var g = game.ghost;
@@ -311,6 +352,7 @@
         if (hit) return loseLife(nowMs, hit === true ? wallAtGhost() : hit);
       }
       pickUpStars(nowMs);
+      pickUpShields(nowMs);
       return null;
     };
 
