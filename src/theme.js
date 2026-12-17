@@ -9,7 +9,7 @@
     'cloud_large', 'cloud_small', 'collectible_star', 'collectible_star_glow', 'ground_tile',
     'heart_01', 'heart_02', 'heart_03', 'obstacle_crane_bottom', 'obstacle_crane_top',
     'pipe_hot_bottom', 'pipe_hot_top', 'pipe_steel_bottom', 'pipe_steel_top',
-    'sign_tomorrow', 'ui_acciaio', 'ui_game_over', 'ui_score'
+    'sign_tomorrow', 'ui_game_over', 'ui_score'
   ];
   var FILES = {};
   NAMES.forEach(function (n) { FILES[n] = DIR + n + '.png'; });

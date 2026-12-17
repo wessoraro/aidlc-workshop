@@ -1,11 +1,16 @@
-1<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <title>Flappy Kiro</title>
   <style>
-    html, body { margin: 0; height: 100%; background: #1b1b2f; display: flex; align-items: center; justify-content: center; }
-    canvas { background: #2d2d4a; max-height: 100vh; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1b2f; overscroll-behavior: none; }
+    body { display: flex; align-items: center; justify-content: center; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+    /* The game keeps its 3:4 shape and grows to the biggest size that fits the screen. */
+    canvas { background: #2d2d4a; display: block; touch-action: none; width: min(100vw, 75vh); width: min(100vw, 75dvh); height: auto; aspect-ratio: 3 / 4; }
   </style>
 </head>
 <body>

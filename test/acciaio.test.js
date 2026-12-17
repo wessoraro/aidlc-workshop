@@ -424,19 +424,16 @@ function step(ctl, now) {
   return ctl.update(DT, now);
 }
 
-test('FR1.1 the start menu shows the choices Kiro and Acciaio and the banner, and no round runs', () => {
+test('FR1.1 the start menu shows the choices Kiro and Acciaio and the title, and no round runs', () => {
   const s = setup();
   assert.strictEqual(s.ctl.screen, 'start');
   main.render(s.ctx, s.ctl, s.assets, s.images, 0);
   const texts = s.ctx.ops.filter((o) => o.op === 'fillText').map((o) => o.text);
   assert.ok(texts.includes('Kiro'));
   assert.ok(texts.includes('Acciaio'));
-  assert.strictEqual(imgOps(s.ctx, 'ui_acciaio').length, 1);
+  assert.ok(texts.includes('Flappy Kiro'));
+  assert.strictEqual(imgOps(s.ctx, 'ui_acciaio').length, 0);
   assert.strictEqual(s.ctl.game, null);
-  // Without the banner picture the start menu still shows both choices.
-  const s2 = setup({ reject: ['ui_acciaio'] });
-  main.render(s2.ctx, s2.ctl, s2.assets, s2.images, 0);
-  assert.ok(s2.ctx.ops.some((o) => o.op === 'fillText' && o.text === 'Acciaio'));
 });
 
 test('FR1.2 a click on Acciaio readies that version and nothing moves until the first space press', () => {
@@ -773,8 +770,8 @@ test('NFR3 each Acciaio picture is requested once, however long the game runs', 
     step(s.ctl, i * 16);
     main.render(recCtx(), s.ctl, s.assets, s.images, i * 16);
   }
-  assert.strictEqual(s.loader.requests.length, 23);
-  assert.strictEqual(new Set(s.loader.requests).size, 23);
+  assert.strictEqual(s.loader.requests.length, 22);
+  assert.strictEqual(new Set(s.loader.requests).size, 22);
   for (const p of s.loader.requests) assert.ok(fs.existsSync(path.join(ROOT, p)), p + ' exists');
 });
 
@@ -813,4 +810,40 @@ test('NFR1 index.html loads plain scripts in order, and the sources have no modu
   }
   const rules = fs.readFileSync(path.join(ROOT, 'src', 'game.js'), 'utf8');
   assert.ok(!/\b(document|new Image|new Audio|getContext)\b/.test(rules), 'game.js has no browser code');
+});
+
+// Touch: a tap does what the keys do.
+test('TOUCH a tap picks a start menu entry, flaps in a round, and the pause button opens the menu', () => {
+  const s = setup();
+  const kiro = s.ctl.items().find((i) => i.id === 'kiro');
+  main.pointerPress(s.ctl, kiro.x + 5, kiro.y + 5, 0);
+  assert.strictEqual(s.ctl.screen, 'game');
+  assert.strictEqual(s.ctl.version, 'kiro');
+  assert.strictEqual(main.pointerPress(s.ctl, 200, 300, 10), 'start');
+  assert.strictEqual(main.pointerPress(s.ctl, 200, 300, 20), 'flap');
+  assert.strictEqual(s.ctl.menuOpen, false);
+  main.pointerPress(s.ctl, main.PAUSE.x + 5, main.PAUSE.y + 5, 30);
+  assert.strictEqual(s.ctl.menuOpen, true);
+  const resume = s.ctl.items().find((i) => i.id === 'resume');
+  main.pointerPress(s.ctl, resume.x + 5, resume.y + 5, 40);
+  assert.strictEqual(s.ctl.menuOpen, false);
+});
+
+test('TOUCH a tap beside the game over menu plays again once the restart delay has passed', () => {
+  const s = setup();
+  choose(s.ctl, 'acciaio');
+  main.pointerPress(s.ctl, 200, 300, 0);
+  s.ctl.game.state = 'over';
+  s.ctl.game.overAt = 1000;
+  assert.strictEqual(main.pointerPress(s.ctl, 20, 20, 1100), null, 'too soon');
+  assert.strictEqual(s.ctl.game.state, 'over');
+  assert.strictEqual(main.pointerPress(s.ctl, 20, 20, 2000), 'restart');
+  assert.strictEqual(s.ctl.game.state, 'playing');
+});
+
+test('TOUCH the page fits any screen and blocks scrolling and zoom by touch', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.ok(/name="viewport"[^>]*width=device-width/.test(html));
+  assert.ok(/touch-action:\s*none/.test(html));
+  assert.ok(/aspect-ratio:\s*3\s*\/\s*4/.test(html));
 });

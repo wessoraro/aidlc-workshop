@@ -10,8 +10,7 @@
     START_Y: 320,     // first choice of the start menu
     PAUSE_Y: 200,     // first entry of the menu opened with Escape
     OVER_Y: 400,      // first entry of the menu on the game over screen
-    BANNER_Y: 70,
-    BANNER_SCALE: 0.9
+    BANNER_Y: 70
   };
   var WIDTH = 480;
 
@@ -62,22 +61,14 @@
     });
   }
 
-  // assets may be null or miss the banner: the title is then written as text.
   function drawStartMenu(ctx, assets, c, deco) {
     ctx.fillStyle = '#1b1b2f';
     ctx.fillRect(0, 0, c.WIDTH, c.HEIGHT);
     if (deco && deco.backdrop) deco.backdrop(ctx, c);
-    var banner = assets && assets.get('ui_acciaio');
-    if (banner) {
-      var w = (banner.naturalWidth || banner.width) * LAYOUT.BANNER_SCALE;
-      var h = (banner.naturalHeight || banner.height) * LAYOUT.BANNER_SCALE;
-      ctx.drawImage(banner, (c.WIDTH - w) / 2, LAYOUT.BANNER_Y, w, h);
-    } else {
-      ctx.fillStyle = '#ffffff';
-      ctx.textAlign = 'center';
-      ctx.font = 'bold 40px sans-serif';
-      ctx.fillText('Flappy Kiro', c.WIDTH / 2, LAYOUT.BANNER_Y + 60);
-    }
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 40px sans-serif';
+    ctx.fillText('Flappy Kiro', c.WIDTH / 2, LAYOUT.BANNER_Y + 60);
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
     ctx.font = 'bold 24px sans-serif';

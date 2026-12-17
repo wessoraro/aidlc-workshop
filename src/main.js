@@ -83,14 +83,14 @@
       ctx.fillText(String(game.score), c.WIDTH / 2, 70);
     } else if (game.state === 'ready') {
       ctx.font = 'bold 24px sans-serif';
-      ctx.fillText('Press space to start', c.WIDTH / 2, c.HEIGHT / 2 + 80);
+      ctx.fillText('Tap or press space to start', c.WIDTH / 2, c.HEIGHT / 2 + 80);
     } else if (game.state === 'over') {
       ctx.font = 'bold 48px sans-serif';
       ctx.fillText('game over', c.WIDTH / 2, c.HEIGHT / 2 - 20);
       ctx.font = 'bold 32px sans-serif';
       ctx.fillText('Score: ' + game.score, c.WIDTH / 2, c.HEIGHT / 2 + 30);
       ctx.font = '20px sans-serif';
-      ctx.fillText('Press space to play again', c.WIDTH / 2, c.HEIGHT / 2 + 70);
+      ctx.fillText('Tap or press space to play again', c.WIDTH / 2, c.HEIGHT / 2 + 70);
     }
     if (pretty) {
       ctx.shadowColor = 'rgba(0, 0, 0, 0)';
@@ -148,6 +148,13 @@
     }
 
     return {
+      // Call from a tap or key press: phones only let sound start from a user action.
+      unlock: function () {
+        try {
+          if (!ac && AudioCtx && !failed) ac = new AudioCtx();
+          if (ac && ac.state === 'suspended') ac.resume();
+        } catch (e) { failed = true; }
+      },
       // Call every frame with whether the tune should be playing.
       tick: function (wanted) {
         if (failed) return;
@@ -177,6 +184,32 @@
     };
   }
 
+  // Pause button for touch screens (there is no Escape key on a phone): top right corner.
+  var PAUSE = { x: 420, y: 12, w: 48, h: 48 };
+
+  function drawPause(ctx) {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.fillRect(PAUSE.x, PAUSE.y, PAUSE.w, PAUSE.h);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(PAUSE.x + 14, PAUSE.y + 12, 7, 24);
+    ctx.fillRect(PAUSE.x + 27, PAUSE.y + 12, 7, 24);
+  }
+
+  // A tap or mouse press at canvas point (x, y). Does what the same press of Space or Escape does:
+  // in a menu it picks the entry; in a round it flaps (or starts, or restarts); the pause button opens the menu.
+  // Returns the game event ('flap', 'start', 'restart' ...) when there is one.
+  function pointerPress(ctl, x, y, nowMs) {
+    if (ctl.screen === 'start') { ctl.click(x, y); return null; }
+    if (ctl.menuVisible()) {
+      if (ctl.click(x, y)) return null;
+      return ctl.game.state === 'over' ? ctl.key('Space', nowMs) : null; // a tap beside the game over menu plays again
+    }
+    if (x >= PAUSE.x && x < PAUSE.x + PAUSE.w && y >= PAUSE.y && y < PAUSE.y + PAUSE.h) {
+      ctl.key('Escape', nowMs);
+      return null;
+    }
+    return ctl.key('Space', nowMs);
+  }
   // Draws the whole screen for the controller's current state.
   // assets: the Acciaio pictures (or null); images: the Kiro pictures ({ ghost }).
   // ex (optional): { fx, hover } for the effects and the highlighted menu entry on a real canvas.
@@ -213,6 +246,7 @@
       Fx.vignette(ctx, Game.CONFIG);
       ex.fx.drawFlash(ctx, Game.CONFIG);
     }
+    if (ex && ctl.screen === 'game' && !ctl.menuVisible()) drawPause(ctx);
     if (ctl.menuVisible()) Menu.drawGameMenu(ctx, ctl.items(), ctl.game.state === 'over', deco || undefined);
   }
 
@@ -228,6 +262,7 @@
     var gameOver = new Audio(ASSETS.gameOver);
 
     var fx = Fx.createFx();
+    var music = createMusic(root.AudioContext || root.webkitAudioContext);
     var hover = null;
     var track = { game: null, score: 0 };
 
@@ -250,19 +285,23 @@
       var r = canvas.getBoundingClientRect();
       return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height };
     }
-    canvas.addEventListener('click', function (e) {
+    // pointerdown covers mouse, touch and pen, and reacts at once instead of waiting for a click.
+    canvas.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      music.unlock();
       var p = canvasPoint(e);
-      ctl.click(p.x, p.y);
+      var result = pointerPress(ctl, p.x, p.y, performance.now());
+      if (result === 'restart') fx.clear();
+      if (result === 'flap' || result === 'start' || result === 'restart') fx.flap(ctl.game.ghost);
     });
-    canvas.addEventListener('mousemove', function (e) {
+    canvas.addEventListener('pointermove', function (e) {
+      if (e.pointerType !== 'mouse') return;
       var p = canvasPoint(e);
       var over = (ctl.screen === 'start' || ctl.menuVisible()) && Menu.hit(ctl.items(), p.x, p.y);
       hover = over || null;
       canvas.style.cursor = over ? 'pointer' : 'default';
     });
-
-    var music = createMusic(root.AudioContext || root.webkitAudioContext);
-
+    canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     var last = performance.now();
     function loop(now) {
       var dt = Math.min((now - last) / 1000, 0.05);
@@ -289,7 +328,7 @@
     requestAnimationFrame(loop);
   }
 
-  var api = { drawFrame: drawFrame, playSound: playSound, render: render, start: start, ASSETS: ASSETS, TUNE: TUNE, musicWanted: musicWanted, createMusic: createMusic };
+  var api = { drawFrame: drawFrame, playSound: playSound, render: render, pointerPress: pointerPress, PAUSE: PAUSE, start: start, ASSETS: ASSETS, TUNE: TUNE, musicWanted: musicWanted, createMusic: createMusic };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document !== 'undefined' && document.getElementById('game')) start();
 })(typeof window !== 'undefined' ? window : this);
