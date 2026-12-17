@@ -37,8 +37,8 @@ test('a score of 0 is never a record, and each version keeps its own best', () =
   const rec = Records.createRecords(fakeStorage());
   assert.strictEqual(rec.submit('kiro', 0).isNew, false);
   rec.submit('kiro', 20);
-  assert.strictEqual(rec.load('acciaio'), 0);
-  assert.strictEqual(rec.submit('acciaio', 5).isNew, true);
+  assert.strictEqual(rec.load('acciaieria'), 0);
+  assert.strictEqual(rec.submit('acciaieria', 5).isNew, true);
   assert.strictEqual(rec.load('kiro'), 20);
 });
 

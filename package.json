@@ -4,7 +4,7 @@
   "description": "Flappy Kiro: a Flappy Bird clone starring Ghosty",
   "private": true,
   "scripts": {
-    "test": "node --test test/game.test.js test/acciaio.test.js test/fx.test.js test/records.test.js test/shield.test.js"
+    "test": "node --test test/game.test.js test/acciaieria.test.js test/fx.test.js test/records.test.js test/shield.test.js"
   }
 }
 

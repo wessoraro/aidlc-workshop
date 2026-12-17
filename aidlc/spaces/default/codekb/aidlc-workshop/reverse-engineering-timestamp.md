@@ -10,7 +10,7 @@
 ```yaml
 scope_version: 1
 kind: full
-intent: acciaio-theme
+intent: acciaieria-theme
 fingerprint: c523d37a6b39942a211eb1fef4a6a2342bbe08c9
 analyzed:
   paths:
@@ -24,5 +24,5 @@ analyzed:
 shallow:
   paths:
     - assets/
-    - assets/acciaio/
+    - assets/acciaieria/
 ```

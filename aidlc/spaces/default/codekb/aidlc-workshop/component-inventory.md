@@ -13,4 +13,4 @@ Page shell and script loader. Depends on game.js and main.js (order matters).
 Node tests for rules (FR1-FR6), rendering with a fake context (FR3.2, FR4.3, FR7.1) and page wiring (NFR1). Depends on game.js, main.js, node:test.
 
 ## Assets
-ghosty.png, jump.wav, game_over.wav (in use); assets/acciaio/ 23 PNGs (unused). See code-structure.md.
+ghosty.png, jump.wav, game_over.wav (in use); assets/acciaieria/ 23 PNGs (unused). See code-structure.md.

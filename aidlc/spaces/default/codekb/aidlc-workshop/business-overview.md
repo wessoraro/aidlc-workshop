@@ -14,5 +14,5 @@ Details of the rules and constants: see api-documentation.md.
 ## Users and Context
 Players on a desktop browser with a keyboard. No accounts, no network, no persistence (no high score saved).
 
-## Current Gap Relevant to the Active Intent (acciaio-theme)
-The game is drawn with flat colours and one sprite. assets/acciaio/ holds 23 unused PNGs (bird frames, pipes, cranes, clouds, ground, hearts, stars, UI labels, factory background) that suggest a themed re-skin. Hearts and collectibles imply features the game does not have yet. See architecture.md for the plug-in points.
+## Current Gap Relevant to the Active Intent (acciaieria-theme)
+The game is drawn with flat colours and one sprite. assets/acciaieria/ holds 23 unused PNGs (bird frames, pipes, cranes, clouds, ground, hearts, stars, UI labels, factory background) that suggest a themed re-skin. Hearts and collectibles imply features the game does not have yet. See architecture.md for the plug-in points.

@@ -22,7 +22,7 @@
     MAX_SPEED: 320,
     RESTART_DELAY_MS: 500,
 
-    // Acciaio version only. The Kiro version never reads these.
+    // Acciaieria version only. The Kiro version never reads these.
     LIVES: 3,
     BLINK_MS: 1000,        // after a lost life Ghosty and the obstacle he hit blink this long and he cannot be hit
     BLINK_PERIOD_MS: 160,  // one on and off cycle of the blink
@@ -31,7 +31,7 @@
     STAR_SIZE: 40,         // drawn and pick-up size of a star
     SHIELD_CHANCE: 1 / 8,  // chance that a new pair of walls without a star carries a shield (shields option)
     GLOW_MS: 300,          // how long the glow stays where a star was picked up
-    BIRD_W: 50,            // drawn size of the Acciaio bird; bird-masks.js is made for this size
+    BIRD_W: 50,            // drawn size of the Acciaieria bird; bird-masks.js is made for this size
     BIRD_H: 44,
     BIRD_FPS: 10,          // bird picture changes per second (8 to 12)
     BIRD_FRAMES: 4,
@@ -106,7 +106,7 @@
         gapSize: c.GAP_SIZE,
         passed: false
       };
-      // Acciaio extras use their own number source, so the gap heights stay the same as in the Kiro version.
+      // Acciaieria extras use their own number source, so the gap heights stay the same as in the Kiro version.
       if (looks && looks.length) {
         wall.look = looks[Math.min(looks.length - 1, Math.floor(pick() * looks.length))];
       }

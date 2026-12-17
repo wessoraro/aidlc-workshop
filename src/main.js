@@ -8,7 +8,7 @@
   var Menu = isNode ? require('./menu.js') : root.FlappyMenu;
   var Fx = isNode ? require('./fx.js') : root.FlappyFx;
   var Records = isNode ? require('./records.js') : root.FlappyRecords;
-  // The bird outline data is made ahead of time. Without the file the Acciaio version still plays.
+  // The bird outline data is made ahead of time. Without the file the Acciaieria version still plays.
   var Masks = null;
   if (isNode) {
     try { Masks = require('./bird-masks.js'); } catch (e) { Masks = null; }
@@ -287,7 +287,7 @@
     ctx.restore();
   }
   // Draws the whole screen for the controller's current state.
-  // assets: the Acciaio pictures (or null); images: the Kiro pictures ({ ghost }).
+  // assets: the Acciaieria pictures (or null); images: the Kiro pictures ({ ghost }).
   // ex (optional): { fx, hover } for the effects and the highlighted menu entry on a real canvas.
   function render(ctx, ctl, assets, images, now, ex) {
     var pretty = !!ex && Fx.fancy(ctx);
@@ -311,8 +311,8 @@
       return;
     }
     var begun = pretty && ex.fx.begin(ctx);
-    if (ctl.version === 'acciaio') {
-      Theme.drawAcciaio(ctx, ctl.game, assets, { now: now, ghosty: images && images.ghost, masks: Masks, look: pretty ? Fx : null });
+    if (ctl.version === 'acciaieria') {
+      Theme.drawAcciaieria(ctx, ctl.game, assets, { now: now, ghosty: images && images.ghost, masks: Masks, look: pretty ? Fx : null });
     } else {
       drawFrame(ctx, ctl.game, images, pretty ? { now: now } : undefined);
     }

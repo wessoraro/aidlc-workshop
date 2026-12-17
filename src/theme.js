@@ -1,9 +1,9 @@
-/* Acciaio look: loads the pictures once and draws the Acciaio version.
+/* Acciaieria look: loads the pictures once and draws the Acciaieria version.
    Any picture that cannot be loaded is drawn in the Kiro look instead. */
 (function (root) {
   'use strict';
 
-  var DIR = 'assets/acciaio/';
+  var DIR = 'assets/acciaieria/';
   var NAMES = [
     'background_factory', 'bird_flap_01', 'bird_flap_02', 'bird_flap_03', 'bird_flap_04',
     'cloud_large', 'cloud_small', 'collectible_star', 'collectible_star_glow', 'ground_tile',
@@ -371,7 +371,7 @@
 
   // view: { now (ms), ghosty (Kiro ghost picture or null), masks (bird-masks data or null) }
   // Layers, back to front: sky, clouds, skyline and sign, walls and stars, glow, bird, ground, score and hearts.
-  function drawAcciaio(ctx, game, assets, view) {
+  function drawAcciaieria(ctx, game, assets, view) {
     view = view || {};
     assets = assets || { get: function () { return null; } };
     drawSky(ctx, game.config);
@@ -401,7 +401,7 @@
 
   var api = {
     FILES: FILES, NAMES: NAMES, LOOK: LOOK, WALL_LOOKS: WALL_LOOKS,
-    createAssets: createAssets, drawAcciaio: drawAcciaio, browserLoader: browserLoader
+    createAssets: createAssets, drawAcciaieria: drawAcciaieria, browserLoader: browserLoader
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FlappyTheme = api;

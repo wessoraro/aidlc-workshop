@@ -9,10 +9,10 @@
 | src/main.js | controller/view | 102 lines, drawing, input, audio, loop |
 | test/game.test.js | test | 249 lines, about 18 tests tagged FR/NFR |
 | assets/ | static | ghosty.png, jump.wav, game_over.wav |
-| assets/acciaio/ | static | 23 PNGs, unreferenced by code |
+| assets/acciaieria/ | static | 23 PNGs, unreferenced by code |
 | img/example-ui.png, README.md, LICENCE.md | docs | |
 
-The 23 PNGs: background_factory, bird_flap_01-04, cloud_large, cloud_small, collectible_star, collectible_star_glow, ground_tile, heart_01-03, obstacle_crane_bottom/top, pipe_hot_bottom/top, pipe_steel_bottom/top, sign_tomorrow, ui_acciaio, ui_game_over, ui_score.
+The 23 PNGs: background_factory, bird_flap_01-04, cloud_large, cloud_small, collectible_star, collectible_star_glow, ground_tile, heart_01-03, obstacle_crane_bottom/top, pipe_hot_bottom/top, pipe_steel_bottom/top, sign_tomorrow, ui_acciaieria, ui_game_over, ui_score.
 
 ## Code Patterns
 - IIFE modules with `'use strict'`, `var`, ES5 style, closures for private state.

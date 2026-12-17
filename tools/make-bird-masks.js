@@ -1,6 +1,6 @@
 'use strict';
 /*
- * Makes src/bird-masks.js from the four Acciaio bird pictures and the three heart pictures.
+ * Makes src/bird-masks.js from the four Acciaieria bird pictures and the three heart pictures.
  *
  *   node tools/make-bird-masks.js            writes src/bird-masks.js
  *   node tools/make-bird-masks.js --report   prints size, transparency and edge facts for every picture
@@ -15,7 +15,7 @@ var path = require('path');
 var zlib = require('zlib');
 
 var ROOT = path.join(__dirname, '..');
-var DIR = path.join(ROOT, 'assets', 'acciaio');
+var DIR = path.join(ROOT, 'assets', 'acciaieria');
 var OUT = path.join(ROOT, 'src', 'bird-masks.js');
 var CONFIG = require('../src/game.js').CONFIG;
 
@@ -190,7 +190,7 @@ function buildMasks() {
 
 function render(masks) {
   var lines = [];
-  lines.push('/* Made by tools/make-bird-masks.js from assets/acciaio. Do not edit by hand; run the tool again. */');
+  lines.push('/* Made by tools/make-bird-masks.js from assets/acciaieria. Do not edit by hand; run the tool again. */');
   lines.push('/* Each frame: crop = the bird cut from its picture, draw = its place in the box, rows = visible pixels. */');
   lines.push('(function (root) {');
   lines.push("  'use strict';");

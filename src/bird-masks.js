@@ -1,4 +1,4 @@
-/* Made by tools/make-bird-masks.js from assets/acciaio. Do not edit by hand; run the tool again. */
+/* Made by tools/make-bird-masks.js from assets/acciaieria. Do not edit by hand; run the tool again. */
 /* Each frame: crop = the bird cut from its picture, draw = its place in the box, rows = visible pixels. */
 (function (root) {
   'use strict';

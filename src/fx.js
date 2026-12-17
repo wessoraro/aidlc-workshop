@@ -137,7 +137,7 @@
     ctx.fillRect(0, y, c.WIDTH, c.GROUND_HEIGHT);
   }
 
-  // Light over the flat blue sky of the Acciaio look: depth plus a low sun.
+  // Light over the flat blue sky of the Acciaieria look: depth plus a low sun.
   function daySky(ctx, game) {
     if (!fancy(ctx)) return;
     var c = game.config;

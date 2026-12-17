@@ -128,7 +128,7 @@ test('SH9 picking up a star counts it', () => {
 });
 
 test('SH10 the menu passes the shields option to both versions', () => {
-  for (const id of ['kiro', 'danieli'.replace('danieli', 'acciaio')]) {
+  for (const id of ['kiro', 'danieli'.replace('danieli', 'acciaieria')]) {
     const ctl = Menu.createController({ Game, random: seeded(1), shields: true, shieldRandom: () => 0 });
     const it = ctl.items().find((i) => i.id === id);
     ctl.click(it.x + 5, it.y + 5);

@@ -28,7 +28,7 @@
   }
 
   function startItems() {
-    return build([{ id: 'kiro', label: 'Kiro' }, { id: 'acciaio', label: 'Acciaio' }], LAYOUT.START_Y);
+    return build([{ id: 'kiro', label: 'Kiro' }, { id: 'acciaieria', label: 'Acciaieria' }], LAYOUT.START_Y);
   }
 
   // The same menu in a round and on the game over screen; Resume only while a round can go on.
@@ -97,7 +97,7 @@
 
     function newGame(version) {
       var random = deps.random || Math.random;
-      if (version === 'acciaio') {
+      if (version === 'acciaieria') {
         return Game.createGame({
           random: random, lives: c.LIVES, stars: true, looks: c.LOOKS,
           outline: deps.masks || null, frames: c.BIRD_FRAMES,
