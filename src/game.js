@@ -20,42 +20,15 @@
     START_SPEED: 150,      // px/s
     SPEED_PER_POINT: 8,
     MAX_SPEED: 320,
-    RESTART_DELAY_MS: 500,
-
-    // Danieli version only. The Kiro version never reads these.
-    LIVES: 3,
-    BLINK_MS: 1000,        // after a lost life Ghosty and the obstacle he hit blink this long and he cannot be hit
-    BLINK_PERIOD_MS: 160,  // one on and off cycle of the blink
-    STAR_CHANCE: 1 / 8,    // chance that a new pair of walls carries a star
-    STAR_POINTS: 10,       // bonus points for one star (the one place to change it)
-    STAR_SIZE: 40,         // drawn and pick-up size of a star
-    GLOW_MS: 300,          // how long the glow stays where a star was picked up
-    BIRD_W: 50,            // drawn size of the Danieli bird; bird-masks.js is made for this size
-    BIRD_H: 44,
-    BIRD_FPS: 10,          // bird picture changes per second (8 to 12)
-    BIRD_FRAMES: 4,
-    LOOKS: ['steel', 'hot', 'crane']
+    RESTART_DELAY_MS: 500
   };
 
-  // Options (all off by default, which gives the Kiro rules):
+  // Options:
   //   random      number source for gap heights
-  //   pickRandom  number source for wall looks and stars (default: random)
-  //   lives       lives in a round (default 1)
-  //   stars       true to put stars in about 1 of 8 gaps
-  //   looks       list of wall look names to choose from, equal chance
-  //   outline     bird masks ({ width, height, frames: [{ rows }] }) for pixel collisions
-  //   frames      number of bird pictures to cycle (default: from outline, else 1)
   function createGame(options) {
     options = options || {};
     var random = options.random || Math.random;
-    var pick = options.pickRandom || random;
     var c = CONFIG;
-    var masks = options.outline || null;
-    var looks = options.looks || null;
-    var frameCount = options.frames || (masks ? masks.frames.length : 1);
-    var maxLives = options.lives || 1;
-    var ghostW = masks ? masks.width : c.GHOST_SIZE;
-    var ghostH = masks ? masks.height : c.GHOST_SIZE;
     var game = {
       config: c,
       state: 'ready',
@@ -64,14 +37,7 @@
       speed: c.START_SPEED,
       ghost: null,
       walls: [],
-      overAt: 0,
-      lives: maxLives,
-      maxLives: maxLives,
-      blinkLeft: 0,
-      blinkWall: null,
-      birdFrame: 0,
-      flapTime: 0,
-      pickups: []
+      overAt: 0
     };
 
     var minGapY = c.GAP_MARGIN;
@@ -92,46 +58,25 @@
 
     function addWall() {
       var last = game.walls[game.walls.length - 1];
-      var wall = {
+      game.walls.push({
         x: last ? last.x + c.WALL_SPACING : c.FIRST_WALL_X,
         gapY: nextGapY(last ? last.gapY : undefined), // top of the gap
         gapSize: c.GAP_SIZE,
         passed: false
-      };
-      // Danieli extras use their own number source, so the gap heights stay the same as in the Kiro version.
-      if (looks && looks.length) {
-        wall.look = looks[Math.min(looks.length - 1, Math.floor(pick() * looks.length))];
-      }
-      if (options.stars && pick() < c.STAR_CHANCE) wall.star = { taken: false };
-      game.walls.push(wall);
-    }
-
-    // Middle of the gap, where a star sits. It moves with its wall.
-    game.starPos = function (wall) {
-      return { x: wall.x + c.WALL_WIDTH / 2, y: wall.gapY + wall.gapSize / 2 };
-    };
-
-    function startY() {
-      return (c.HEIGHT - c.GROUND_HEIGHT) / 2 - ghostH / 2;
+      });
     }
 
     function reset() {
       game.score = 0;
       game.distance = 0;
       game.speed = speedFor(0);
-      game.lives = maxLives;
-      game.blinkLeft = 0;
-      game.blinkWall = null;
-      game.birdFrame = 0;
-      game.flapTime = 0;
-      game.pickups = [];
       game.ghost = {
         x: c.GHOST_X,
-        y: startY(),
+        y: (c.HEIGHT - c.GROUND_HEIGHT) / 2 - c.GHOST_SIZE / 2,
         vy: 0,
-        size: ghostH,
-        w: ghostW,
-        h: ghostH
+        size: c.GHOST_SIZE,
+        w: c.GHOST_SIZE,
+        h: c.GHOST_SIZE
       };
       game.walls = [];
       for (var i = 0; i < 4; i++) addWall();
@@ -149,103 +94,11 @@
       return g.y < wall.gapY || g.y + g.h > wall.gapY + wall.gapSize;
     }
 
-    // Pixel-by-pixel test: only the visible pixels of the bird picture being shown can hit.
-    function outlineHit() {
-      var g = game.ghost;
-      var frame = masks.frames[game.birdFrame % masks.frames.length];
-      var groundY = c.HEIGHT - c.GROUND_HEIGHT;
-      var near = [];
-      for (var k = 0; k < game.walls.length; k++) {
-        var w = game.walls[k];
-        if (g.x + g.w > w.x && g.x < w.x + c.WALL_WIDTH) near.push(w);
-      }
-      for (var py = 0; py < frame.rows.length; py++) {
-        var row = frame.rows[py];
-        var wy = g.y + py + 0.5;
-        for (var px = 0; px < row.length; px++) {
-          if (row.charAt(px) !== '1') continue;
-          if (wy >= groundY) return true;
-          var wx = g.x + px + 0.5;
-          for (var n = 0; n < near.length; n++) {
-            var wl = near[n];
-            if (wx >= wl.x && wx < wl.x + c.WALL_WIDTH && (wy < wl.gapY || wy >= wl.gapY + wl.gapSize)) return true;
-          }
-        }
-      }
-      return false;
-    }
-
     function collides() {
       var g = game.ghost;
-      var i;
-      if (masks) return outlineHit();
       if (g.y + g.h >= c.HEIGHT - c.GROUND_HEIGHT) return true;
-      for (i = 0; i < game.walls.length; i++) if (hitsWall(game.walls[i])) return game.walls[i];
+      for (var i = 0; i < game.walls.length; i++) if (hitsWall(game.walls[i])) return true;
       return false;
-    }
-
-    // The wall Ghosty overlaps, used to know which obstacle blinks (null for the ground).
-    function wallAtGhost() {
-      var g = game.ghost;
-      for (var i = 0; i < game.walls.length; i++) {
-        var w = game.walls[i];
-        if (g.x + g.w > w.x && g.x < w.x + c.WALL_WIDTH && hitsWall(w)) return w;
-      }
-      return null;
-    }
-
-    function endRound(now) {
-      game.state = 'over';
-      game.overAt = now || 0;
-    }
-
-    // A collision costs a life and the game carries on: Ghosty and what he hit blink for BLINK_MS,
-    // and while they blink he cannot be hit again. The last life ends the round.
-    function loseLife(nowMs, hit) {
-      if (game.lives > 1) {
-        game.lives -= 1;
-        game.blinkLeft = c.BLINK_MS;
-        game.blinkWall = hit || null;
-        if (hit) hit.passed = true; // the wall he flew into does not score
-        else game.ghost.vy = c.FLAP_VELOCITY; // off the ground: he bounces up and carries on
-        return 'lostLife';
-      }
-      game.lives = 0;
-      game.blinkLeft = 0;
-      game.blinkWall = null;
-      endRound(nowMs);
-      return 'over';
-    }
-
-    // While blinking, the ground holds Ghosty up: he rests on it until he flaps away.
-    function holdOnGround() {
-      var g = game.ghost;
-      var top = c.HEIGHT - c.GROUND_HEIGHT - g.h;
-      if (g.y > top) { g.y = top; if (g.vy > 0) g.vy = 0; }
-    }
-
-    // On for the first half of each BLINK_PERIOD_MS while blinking; the drawing hides the blinking things then.
-    game.blinkHidden = function () {
-      if (!(game.blinkLeft > 0)) return false;
-      var t = c.BLINK_MS - game.blinkLeft;
-      return Math.floor(t / (c.BLINK_PERIOD_MS / 2)) % 2 === 0;
-    };
-
-    function pickUpStars(nowMs) {
-      var g = game.ghost;
-      var half = c.STAR_SIZE / 2;
-      for (var i = 0; i < game.walls.length; i++) {
-        var w = game.walls[i];
-        if (!w.star || w.star.taken) continue;
-        var p = game.starPos(w);
-        if (g.x + g.w > p.x - half && g.x < p.x + half && g.y + g.h > p.y - half && g.y < p.y + half) {
-          w.star.taken = true;
-          game.score += c.STAR_POINTS;
-          game.speed = speedFor(game.score);
-          game.pickups.push({ x: p.x, y: p.y, at: nowMs || 0 });
-          if (game.pickups.length > 8) game.pickups.shift();
-        }
-      }
     }
 
     // Space key. Returns the event that happened: 'flap', 'start', 'restart' or null.
@@ -269,19 +122,10 @@
       return null;
     };
 
-    // Advance by dt seconds. Returns 'over' on the update that ends the round,
-    // 'lostLife' when a life is lost (play carries on while Ghosty blinks).
+    // Advance by dt seconds. Returns 'over' on the update that ends the round.
     game.update = function (dt, nowMs) {
       if (game.state !== 'playing') return null;
       var g = game.ghost;
-      var blinking = game.blinkLeft > 0;
-      if (blinking) {
-        game.blinkLeft = Math.max(0, game.blinkLeft - dt * 1000);
-        if (game.blinkLeft === 0) game.blinkWall = null;
-      }
-
-      game.flapTime += dt;
-      game.birdFrame = Math.floor(game.flapTime * c.BIRD_FPS) % frameCount;
 
       g.vy += c.GRAVITY * dt;
       g.y += g.vy * dt;
@@ -304,13 +148,11 @@
         }
       }
 
-      if (blinking) {
-        holdOnGround();
-      } else {
-        var hit = collides();
-        if (hit) return loseLife(nowMs, hit === true ? wallAtGhost() : hit);
+      if (collides()) {
+        game.state = 'over';
+        game.overAt = nowMs || 0;
+        return 'over';
       }
-      pickUpStars(nowMs);
       return null;
     };
 

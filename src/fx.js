@@ -137,37 +137,6 @@
     ctx.fillRect(0, y, c.WIDTH, c.GROUND_HEIGHT);
   }
 
-  // Light over the flat blue sky of the Danieli look: depth plus a low sun.
-  function daySky(ctx, game) {
-    if (!fancy(ctx)) return;
-    var c = game.config;
-    var g = ctx.createLinearGradient(0, 0, 0, c.HEIGHT);
-    g.addColorStop(0, 'rgba(40,90,180,0.40)');
-    g.addColorStop(0.7, 'rgba(255,255,255,0.05)');
-    g.addColorStop(1, 'rgba(255,200,130,0.35)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, c.WIDTH, c.HEIGHT);
-    var sun = ctx.createRadialGradient(400, 120, 6, 400, 120, 150);
-    sun.addColorStop(0, 'rgba(255,248,200,0.95)');
-    sun.addColorStop(0.2, 'rgba(255,240,170,0.5)');
-    sun.addColorStop(1, 'rgba(255,240,170,0)');
-    ctx.fillStyle = sun;
-    ctx.fillRect(250, 0, 230, 280);
-  }
-
-  // Soft shadow where each wall meets the grass, so walls and ground read as one scene.
-  function baseShadows(ctx, game, overlap) {
-    if (!fancy(ctx) || typeof ctx.ellipse !== 'function') return;
-    var c = game.config;
-    var y = c.HEIGHT - c.GROUND_HEIGHT + Math.max(4, (overlap || 0) * 0.45);
-    ctx.fillStyle = 'rgba(0,0,0,0.26)';
-    game.walls.forEach(function (w) {
-      ctx.beginPath();
-      ctx.ellipse(w.x + c.WALL_WIDTH / 2, y, c.WALL_WIDTH * 0.62, 6, 0, 0, 6.2832);
-      ctx.fill();
-    });
-  }
-
   function ghostGlow(ctx, x, y, r, color) {
     if (!fancy(ctx)) return;
     var g = ctx.createRadialGradient(x, y, 2, x, y, r);
@@ -349,7 +318,7 @@
 
   var api = {
     fancy: fancy, createFx: createFx, nightBackdrop: nightBackdrop, shadeWalls: shadeWalls,
-    groundDecor: groundDecor, daySky: daySky, baseShadows: baseShadows, ghostGlow: ghostGlow, vignette: vignette,
+    groundDecor: groundDecor, ghostGlow: ghostGlow, vignette: vignette,
     speedLines: speedLines, button: button, roundRect: roundRect
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

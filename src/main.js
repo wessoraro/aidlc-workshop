@@ -4,17 +4,8 @@
 
   var isNode = typeof require === 'function' && typeof module !== 'undefined';
   var Game = isNode ? require('./game.js') : root.FlappyGame;
-  var Theme = isNode ? require('./theme.js') : root.FlappyTheme;
   var Menu = isNode ? require('./menu.js') : root.FlappyMenu;
   var Fx = isNode ? require('./fx.js') : root.FlappyFx;
-  // The bird outline data is made ahead of time. Without the file the Danieli version still plays.
-  var Masks = null;
-  if (isNode) {
-    try { Masks = require('./bird-masks.js'); } catch (e) { Masks = null; }
-  } else {
-    Masks = root.FlappyBirdMasks || null;
-  }
-
   var ASSETS = {
     ghost: 'assets/ghosty.png',
     jump: 'assets/jump.wav',
@@ -78,7 +69,8 @@
       ctx.shadowOffsetY = 2;
     }
     ctx.fillStyle = '#ffffff';
-    ctx.textAlign = 'center';    if (game.state === 'playing') {
+    ctx.textAlign = 'center';
+    if (game.state === 'playing') {
       ctx.font = 'bold 48px sans-serif';
       ctx.fillText(String(game.score), c.WIDTH / 2, 70);
     } else if (game.state === 'ready') {
@@ -178,44 +170,22 @@
   }
 
   // Draws the whole screen for the controller's current state.
-  // assets: the Danieli pictures (or null); images: the Kiro pictures ({ ghost }).
+  // Draws the whole screen for the controller's current state.
+  // images: the Kiro pictures ({ ghost }).
   // ex (optional): { fx, hover } for the effects and the highlighted menu entry on a real canvas.
-  function render(ctx, ctl, assets, images, now, ex) {
+  function render(ctx, ctl, images, now, ex) {
     var pretty = !!ex && Fx.fancy(ctx);
-    var deco = null;
-    if (pretty) {
-      deco = {
-        hover: ex.hover,
-        button: Fx.button,
-        backdrop: function (cx, c) {
-          Fx.nightBackdrop(cx, c, now * 0.04, now);
-          if (images && images.ghost) {
-            var by = 560 + Math.sin(now / 400) * 8;
-            Fx.ghostGlow(cx, 240, by, 60);
-            cx.drawImage(images.ghost, 216, by - 24, 48, 48);
-          }
-        }
-      };
-    }
-    if (ctl.screen === 'start') {
-      Menu.drawStartMenu(ctx, assets, Game.CONFIG, deco || undefined);
-      return;
-    }
+    var deco = pretty ? { hover: ex.hover, button: Fx.button } : undefined;
     var begun = pretty && ex.fx.begin(ctx);
-    if (ctl.version === 'danieli') {
-      Theme.drawDanieli(ctx, ctl.game, assets, { now: now, ghosty: images && images.ghost, masks: Masks, look: pretty ? Fx : null });
-    } else {
-      drawFrame(ctx, ctl.game, images, pretty ? { now: now } : undefined);
-    }
+    drawFrame(ctx, ctl.game, images, pretty ? { now: now } : undefined);
     if (pretty) ex.fx.drawParticles(ctx);
     if (pretty) ex.fx.end(ctx, begun);
     if (pretty) {
       Fx.vignette(ctx, Game.CONFIG);
       ex.fx.drawFlash(ctx, Game.CONFIG);
     }
-    if (ctl.menuVisible()) Menu.drawGameMenu(ctx, ctl.items(), ctl.game.state === 'over', deco || undefined);
+    if (ctl.menuVisible()) Menu.drawGameMenu(ctx, ctl.items(), ctl.game.state === 'over', deco);
   }
-
   function start() {
     var canvas = document.getElementById('game');
     var ctx = canvas.getContext('2d');
@@ -223,7 +193,6 @@
     var img = new Image();
     img.src = ASSETS.ghost;
     img.onload = function () { images.ghost = img; };
-    var assets = Theme.createAssets(Theme.browserLoader);
     var jump = new Audio(ASSETS.jump);
     var gameOver = new Audio(ASSETS.gameOver);
 
@@ -233,7 +202,6 @@
 
     var ctl = Menu.createController({
       Game: Game,
-      masks: Masks,
       play: function (name) { playSound(name === 'jump' ? jump : gameOver); }
     });
 
@@ -256,7 +224,7 @@
     });
     canvas.addEventListener('mousemove', function (e) {
       var p = canvasPoint(e);
-      var over = (ctl.screen === 'start' || ctl.menuVisible()) && Menu.hit(ctl.items(), p.x, p.y);
+      var over = ctl.menuVisible() && Menu.hit(ctl.items(), p.x, p.y);
       hover = over || null;
       canvas.style.cursor = over ? 'pointer' : 'default';
     });
@@ -268,7 +236,7 @@
       var dt = Math.min((now - last) / 1000, 0.05);
       last = now;
       var result = ctl.update(dt, now);
-      if (result === 'lostLife' || result === 'over') fx.crash(ctl.game.ghost, result === 'over');
+      if (result === 'over') fx.crash(ctl.game.ghost, true);
       if (ctl.game !== track.game) {
         track.game = ctl.game;
         track.score = ctl.game ? ctl.game.score : 0;
@@ -283,7 +251,7 @@
       }
       fx.update(dt, ctl.screen === 'game' && !ctl.menuOpen ? ctl.game : null);
       music.tick(musicWanted(ctl));
-      render(ctx, ctl, assets, images, now, { fx: fx, hover: hover });
+      render(ctx, ctl, images, now, { fx: fx, hover: hover });
       requestAnimationFrame(loop);
     }
     requestAnimationFrame(loop);
