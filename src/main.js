@@ -382,6 +382,7 @@
         hover: ex.hover,
         button: Fx.button,
         has3d: !!ex.has3d,
+        stats: ex.plays > 0 ? I18n.t('games', { n: ex.plays }) : null,
         now: now,
         backdrop: function (cx, c) {
           Fx.nightBackdrop(cx, c, now * 0.04, now);
@@ -504,10 +505,11 @@
     fx.reduced = reduced;
     var music = createMusic(root.AudioContext || root.webkitAudioContext);
     var hover = null;
-    var track = { game: null, score: 0, stars: 0, shields: 0, powers: 0, state: null, result: null };
+    var track = { game: null, score: 0, stars: 0, shields: 0, powers: 0, state: null, result: null, plays: 0 };
     var storage = null;
     try { storage = root.localStorage; } catch (e) { storage = null; }
     var records = Records.createRecords(storage);
+    track.plays = records.plays(); // rounds played so far, shown on the start menu
     function buzz(name) {
       var pattern = reduced ? null : buzzFor(name);
       try { if (pattern && nav.vibrate) nav.vibrate(pattern); } catch (e) { /* ignore */ }
@@ -660,6 +662,8 @@
       // The round has just ended: keep the best score and cheer a record or a medal.
       var st = ctl.game ? ctl.game.state : null;
       if (st === 'over' && track.state !== 'over') {
+        records.addPlay(ctl.version);
+        track.plays = records.plays();
         track.result = records.submit(ctl.version, ctl.game.score);
         if (track.result.isNew) { fx.confetti(); sfx('record', 700); buzz('record'); }
         else if (track.result.medal) sfx('medal', 700);
@@ -675,7 +679,7 @@
         r3d.render(ctl.game, now, { shake: { x: (Math.random() - 0.5) * 2 * sm, y: (Math.random() - 0.5) * 2 * sm } });
         renderOverlay3d(ctx, ctl, now, { fx: fx, hover: hover, result: track.result, transform: r3d.transform() });
       } else {
-        render(ctx, ctl, assets, images, now, { fx: fx, hover: hover, result: track.result, has3d: !!r3d });
+        render(ctx, ctl, assets, images, now, { fx: fx, hover: hover, result: track.result, has3d: !!r3d, plays: track.plays });
       }
       if (track.toast && now < track.toast.until) drawToast(ctx, track.toast.text);
       requestAnimationFrame(loop);

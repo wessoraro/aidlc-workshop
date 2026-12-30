@@ -154,3 +154,15 @@ test('AN1 the title of the start menu floats when the menu is animated, and stay
   assert.notStrictEqual(y(0), y(785));
   assert.ok(Math.abs(y(785) - y(undefined)) <= 4.01);
 });
+
+test('PL3 the start menu shows the rounds played, in the chosen language, and nothing when there are none', () => {
+  const ctx = textCtx();
+  Menu.drawStartMenu(ctx, null, Game.CONFIG, { stats: I18n.t('games', { n: 7 }) });
+  assert.ok(ctx.calls.some((c) => c.text === 'Rounds played: 7'));
+  const it = textCtx();
+  inLang('it', () => Menu.drawStartMenu(it, null, Game.CONFIG, { stats: I18n.t('games', { n: 7 }) }));
+  assert.ok(it.calls.some((c) => c.text === 'Partite giocate: 7'));
+  const none = textCtx();
+  Menu.drawStartMenu(none, null, Game.CONFIG, { stats: null });
+  assert.ok(!none.calls.some((c) => /played|giocate/.test(c.text)));
+});

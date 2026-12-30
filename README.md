@@ -19,6 +19,7 @@ Un Flappy Bird con tre modalità, giocabile nel browser da PC e da telefono.
 ## Cosa trovi in gioco
 
 - **Record e medaglie** (bronzo da 10 punti, argento da 25, oro da 50), salvati nel browser per ogni modalità.
+- Nel menu iniziale il numero di partite giocate.
 - **Scudo:** assorbe un urto.
 - **Rallentatore** e **punti doppi:** durano qualche secondo.
 - **Muri mobili** dopo i 12 punti.

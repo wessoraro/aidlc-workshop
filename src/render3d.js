@@ -353,6 +353,7 @@
       return o;
     });
     var tmpA = new T.Color(), tmpB = new T.Color();
+    var groundTint = new T.Color(0x6f78b0);
     if (env) scene.environment = env;
     scene.fog = new T.Fog(0xcfe6f5, 1500, 5200);
 
@@ -888,6 +889,9 @@
       mix(hillMats[1].color, 'hillNear');
       mix(sunDisc.material.color, 'glow');
       if (sunGlow) mix(sunGlow.material.color, 'glow');
+      // the grass and the earth take the colour of the evening
+      grass.color.setHex(0xffffff).lerp(groundTint, p * 0.7);
+      earth.color.setHex(0xffffff).lerp(groundTint, p * 0.6);
       mix(windowMat.emissive, 'window');
       windowMat.emissiveIntensity = a.windowI + (b.windowI - a.windowI) * t;
       starMat.opacity = clamp((p - 0.6) * 2.5, 0, 1);

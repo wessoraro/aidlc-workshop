@@ -61,3 +61,30 @@ test('a missing, broken or garbled storage never throws', () => {
   assert.strictEqual(garbled.load('kiro'), 0);
   assert.strictEqual(garbled.submit('kiro', 2).isNew, true);
 });
+
+test('PL1 rounds played are counted per version, in all together, and kept for the next visit', () => {
+  const store = fakeStorage();
+  const rec = Records.createRecords(store);
+  assert.strictEqual(rec.plays(), 0);
+  assert.strictEqual(rec.addPlay('kiro'), 1);
+  assert.strictEqual(rec.addPlay('kiro'), 2);
+  assert.strictEqual(rec.addPlay('acciaieria3d'), 1);
+  assert.strictEqual(rec.plays('kiro'), 2);
+  assert.strictEqual(rec.plays('acciaieria'), 0);
+  assert.strictEqual(rec.plays(), 3);
+  const again = Records.createRecords(store);
+  assert.strictEqual(again.plays(), 3);
+  assert.strictEqual(again.addPlay('kiro'), 3);
+});
+
+test('PL2 a missing or broken storage still counts for this page', () => {
+  const none = Records.createRecords(null);
+  none.addPlay('kiro');
+  none.addPlay('kiro');
+  assert.strictEqual(none.plays(), 2);
+  const broken = Records.createRecords({ getItem() { throw new Error('x'); }, setItem() { throw new Error('x'); } });
+  assert.doesNotThrow(() => broken.addPlay('acciaieria'));
+  assert.strictEqual(broken.plays('acciaieria'), 1);
+  const garbled = Records.createRecords(fakeStorage({ [Records.PLAYS + 'kiro']: 'many' }));
+  assert.strictEqual(garbled.plays('kiro'), 0);
+});

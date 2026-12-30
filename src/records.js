@@ -5,6 +5,7 @@
   'use strict';
 
   var KEY = 'flappy-kiro.best.';
+  var PLAYS = 'flappy-kiro.plays.';
 
   // Best medal first. A score earns the first medal whose minimum it reaches.
   var MEDALS = [
@@ -21,6 +22,7 @@
   // storage: anything with getItem(key) and setItem(key, value), such as window.localStorage (may be null).
   function createRecords(storage) {
     var memory = {};
+    var playMemory = {};
 
     function load(version) {
       var raw = null;
@@ -44,10 +46,31 @@
       return { best: best, isNew: isNew, medal: medalFor(score) };
     }
 
-    return { load: load, submit: submit };
+    // How many rounds were played in a version (or in all of them when none is named).
+    function plays(version) {
+      function one(v) {
+        var raw = null;
+        try { raw = storage ? storage.getItem(PLAYS + v) : null; } catch (e) { raw = null; }
+        var n = parseInt(raw, 10);
+        return Math.max(n >= 0 ? n : 0, playMemory[v] || 0);
+      }
+      if (version) return one(version);
+      return Object.keys(playMemory).concat(['kiro', 'acciaieria', 'acciaieria3d']).filter(function (v, i, a) { return a.indexOf(v) === i; })
+        .reduce(function (sum, v) { return sum + one(v); }, 0);
+    }
+
+    // Call once when a round ends; returns the new count for that version.
+    function addPlay(version) {
+      var n = plays(version) + 1;
+      playMemory[version] = n;
+      try { if (storage) storage.setItem(PLAYS + version, String(n)); } catch (e) { /* ignore */ }
+      return n;
+    }
+
+    return { load: load, submit: submit, plays: plays, addPlay: addPlay };
   }
 
-  var api = { KEY: KEY, MEDALS: MEDALS, medalFor: medalFor, createRecords: createRecords };
+  var api = { KEY: KEY, PLAYS: PLAYS, MEDALS: MEDALS, medalFor: medalFor, createRecords: createRecords };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FlappyRecords = api;
 })(typeof window !== 'undefined' ? window : this);

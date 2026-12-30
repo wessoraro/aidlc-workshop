@@ -23,6 +23,7 @@
       shieldPopup: 'SHIELD',
       shareText: 'I scored {n} in {mode}! Can you beat me?',
       copied: 'Copied!',
+      games: 'Rounds played: {n}',
       kiro: 'Kiro',
       acciaieria: 'Acciaieria',
       acciaieria3d: 'Acciaieria 3D'
@@ -46,6 +47,7 @@
       shieldPopup: 'SCUDO',
       shareText: 'Ho fatto {n} punti in {mode}! Riesci a battermi?',
       copied: 'Copiato!',
+      games: 'Partite giocate: {n}',
       kiro: 'Kiro',
       acciaieria: 'Acciaieria',
       acciaieria3d: 'Acciaieria 3D'

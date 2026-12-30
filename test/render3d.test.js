@@ -404,3 +404,19 @@ test('3D21 the lens flare shows only when the sun is in view, and fades as the d
   assert.ok(dusk.reduce((a, b) => a + b, 0) <= noon.reduce((a, b) => a + b, 0) + 1e-9, 'weaker at dusk');
   assert.ok(world.parts.rays.material.opacity <= 0.2 + 1e-9);
 });
+
+test('3D22 the ground takes the colour of the evening', () => {
+  const world = R3D.createWorld(THREE, C);
+  const game = newGame();
+  play(game, 5);
+  world.update(game, 0, {});
+  let grass = null;
+  world.scene.traverse((o) => { if (o.isMesh && Array.isArray(o.material) && o.material.length === 6) grass = o.material[2]; });
+  assert.ok(grass, 'the grass is the top of the ground');
+  const noon = grass.color.getHex();
+  assert.strictEqual(noon, 0xffffff);
+  game.score = 60;
+  for (let i = 1; i < 500; i++) world.update(game, i * 16, {});
+  const dusk = grass.color;
+  assert.ok(dusk.r < 0.8 && dusk.b > dusk.r, 'darker and bluer');
+});

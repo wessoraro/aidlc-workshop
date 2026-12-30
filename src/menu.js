@@ -87,6 +87,12 @@
     ctx.font = 'bold 40px sans-serif';
     var bob = deco && deco.now ? Math.sin(deco.now / 500) * 4 : 0; // the title floats a little
     ctx.fillText('Flappy Kiro', c.WIDTH / 2, LAYOUT.BANNER_Y + 60 + bob);
+    if (deco && deco.stats) { // how many rounds were played, small, at the top
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+      ctx.textAlign = 'center';
+      ctx.font = '16px sans-serif';
+      ctx.fillText(deco.stats, c.WIDTH / 2, 34);
+    }
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
     ctx.font = 'bold 24px sans-serif';
