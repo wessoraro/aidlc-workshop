@@ -598,6 +598,11 @@
       canvas.style.cursor = over ? 'pointer' : 'default';
     });
     canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    // installable and playable offline (only on http and https, where a service worker is allowed)
+    try {
+      if (nav.serviceWorker && root.location && /^https?:$/.test(root.location.protocol)) nav.serviceWorker.register('sw.js').catch(function () {});
+    } catch (e) { /* ignore */ }
+
     var last = performance.now();
     function loop(now) {
       var dt = Math.min((now - last) / 1000, 0.05);
