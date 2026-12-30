@@ -372,11 +372,14 @@
     };
 
     // A collision: burst, shake and red flash. The last life gets a bigger one.
+    fx.reduced = false; // true for people who asked their system for less motion: no shake, no flash, no confetti
+
     fx.crash = function (ghost, final) {
       if (!ghost) return;
       var x = ghost.x + ghost.w / 2, y = ghost.y + ghost.h / 2;
       var n = final ? 46 : 26;
       for (var i = 0; i < n; i++) spark(x, y, final ? 340 : 240, 0.9, 5, i % 3 === 0 ? '255,255,255' : '255,120,90', 400, i % 2 === 0);
+      if (fx.reduced) return;
       fx.flashColor = '255,60,60';
       fx.shakeLeft = final ? 0.5 : 0.3;
       fx.shakeMag = final ? 14 : 8;
@@ -394,6 +397,7 @@
       if (!ghost) return;
       var x = ghost.x + ghost.w / 2, y = ghost.y + ghost.h / 2;
       for (var i = 0; i < 34; i++) spark(x, y, 280, 0.8, 4.5, i % 3 === 0 ? '255,255,255' : '120,230,255', 120, true);
+      if (fx.reduced) return;
       fx.flashColor = '120,230,255';
       fx.shakeLeft = 0.2;
       fx.shakeMag = 6;
@@ -402,6 +406,7 @@
 
     // A new record: coloured paper falling over the whole screen.
     fx.confetti = function () {
+      if (fx.reduced) return;
       var colors = ['255,215,64', '120,230,255', '255,120,160', '160,255,160', '200,160,255'];
       for (var i = 0; i < 70; i++) {
         fx.particles.push({

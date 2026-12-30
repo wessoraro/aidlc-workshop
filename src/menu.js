@@ -3,6 +3,9 @@
 (function (root) {
   'use strict';
 
+  var isNode = typeof require === 'function' && typeof module !== 'undefined';
+  var I18n = isNode ? require('./i18n.js') : root.FlappyI18n;
+
   var LAYOUT = {
     ITEM_W: 220,
     ITEM_H: 44,
@@ -29,8 +32,8 @@
 
   // The two flat versions, and a third in 3D (Acciaieria only) when this device can show 3D.
   function startItems(has3d) {
-    var entries = [{ id: 'kiro', label: 'Kiro' }, { id: 'acciaieria', label: 'Acciaieria' }];
-    if (has3d) entries.push({ id: 'acciaieria3d', label: 'Acciaieria 3D' });
+    var entries = [{ id: 'kiro', label: I18n.t('kiro') }, { id: 'acciaieria', label: I18n.t('acciaieria') }];
+    if (has3d) entries.push({ id: 'acciaieria3d', label: I18n.t('acciaieria3d') });
     return build(entries, LAYOUT.START_Y);
   }
 
@@ -40,12 +43,14 @@
   }
 
   // The same menu in a round and on the game over screen; Resume only while a round can go on.
-  function gameItems(over, sound) {
+  // canShare: true where the page can send the score to another app (the game over menu then has a Share entry).
+  function gameItems(over, sound, canShare) {
     var entries = [];
-    if (!over) entries.push({ id: 'resume', label: 'Resume' });
-    entries.push({ id: 'restart', label: 'Restart' });
-    entries.push({ id: 'back', label: 'Back to the menu' });
-    entries.push({ id: 'sound', label: sound ? 'Sound: on' : 'Sound: off' });
+    if (!over) entries.push({ id: 'resume', label: I18n.t('resume') });
+    entries.push({ id: 'restart', label: I18n.t('restart') });
+    if (over && canShare) entries.push({ id: 'share', label: I18n.t('share') });
+    entries.push({ id: 'back', label: I18n.t('back') });
+    entries.push({ id: 'sound', label: I18n.t(sound ? 'soundOn' : 'soundOff') });
     return build(entries, over ? LAYOUT.OVER_Y : LAYOUT.PAUSE_Y);
   }
 
@@ -80,11 +85,12 @@
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
     ctx.font = 'bold 40px sans-serif';
-    ctx.fillText('Flappy Kiro', c.WIDTH / 2, LAYOUT.BANNER_Y + 60);
+    var bob = deco && deco.now ? Math.sin(deco.now / 500) * 4 : 0; // the title floats a little
+    ctx.fillText('Flappy Kiro', c.WIDTH / 2, LAYOUT.BANNER_Y + 60 + bob);
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
     ctx.font = 'bold 24px sans-serif';
-    ctx.fillText('Choose a version', c.WIDTH / 2, LAYOUT.START_Y - 24);
+    ctx.fillText(I18n.t('choose'), c.WIDTH / 2, LAYOUT.START_Y - 24);
     drawItems(ctx, startItems(deco && deco.has3d), deco);
   }
 
@@ -95,12 +101,12 @@
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.font = 'bold 36px sans-serif';
-      ctx.fillText('Paused', 240, LAYOUT.PAUSE_Y - 30);
+      ctx.fillText(I18n.t('paused'), 240, LAYOUT.PAUSE_Y - 30);
     }
     drawItems(ctx, items, deco);
   }
 
-  // deps: { Game (the game.js module), random, masks, shields, moving and powers (true to turn on shields, swinging walls and slow motion / double points), has3d, play(name) } where play is called with
+  // deps: { Game (the game.js module), random, masks, shields, moving and powers (true to turn on shields, swinging walls and slow motion / double points), has3d, canShare, play(name) } where play is called with
   // 'jump' or 'over' only while the sound is on.
   function createController(deps) {
     var Game = deps.Game;
@@ -134,7 +140,7 @@
 
     ctl.items = function () {
       if (ctl.screen === 'start') return startItems(has3d);
-      return gameItems(ctl.game.state === 'over', ctl.sound);
+      return gameItems(ctl.game.state === 'over', ctl.sound, !!deps.canShare);
     };
 
     ctl.click = function (x, y) {

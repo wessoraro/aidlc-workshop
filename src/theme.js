@@ -3,6 +3,9 @@
 (function (root) {
   'use strict';
 
+  var isNode = typeof require === 'function' && typeof module !== 'undefined';
+  var I18n = isNode ? require('./i18n.js') : root.FlappyI18n;
+
   var DIR = 'assets/acciaieria/';
   var NAMES = [
     'background_factory', 'bird_flap_01', 'bird_flap_02', 'bird_flap_03', 'bird_flap_04',
@@ -352,7 +355,7 @@
     ctx.textAlign = 'center';
     if (game.state === 'ready') {
       ctx.font = 'bold 24px sans-serif';
-      ctx.fillText('Tap or press space to start', c.WIDTH / 2, c.HEIGHT / 2 + 80);
+      ctx.fillText(I18n.t('tapStart'), c.WIDTH / 2, c.HEIGHT / 2 + 80);
     } else if (game.state === 'over') {
       var plate = assets.get('ui_game_over');
       if (plate) {
@@ -360,12 +363,12 @@
         ctx.drawImage(plate, (c.WIDTH - w) / 2, LOOK.OVER_PLATE_Y, w, h);
       } else {
         ctx.font = 'bold 48px sans-serif';
-        ctx.fillText('game over', c.WIDTH / 2, c.HEIGHT / 2 - 70);
+        ctx.fillText(I18n.t('gameOver'), c.WIDTH / 2, c.HEIGHT / 2 - 70);
       }
       ctx.font = 'bold 32px sans-serif';
-      ctx.fillText('Score: ' + game.score, c.WIDTH / 2, c.HEIGHT / 2 + 30);
+      ctx.fillText(I18n.t('score', { n: game.score }), c.WIDTH / 2, c.HEIGHT / 2 + 30);
       ctx.font = '16px sans-serif';
-      ctx.fillText('Tap or press space to play again', c.WIDTH / 2, c.HEIGHT / 2 + 82);
+      ctx.fillText(I18n.t('tapAgain'), c.WIDTH / 2, c.HEIGHT / 2 + 82);
     }
   }
 

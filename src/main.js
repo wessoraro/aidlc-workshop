@@ -8,6 +8,7 @@
   var Menu = isNode ? require('./menu.js') : root.FlappyMenu;
   var Fx = isNode ? require('./fx.js') : root.FlappyFx;
   var Records = isNode ? require('./records.js') : root.FlappyRecords;
+  var I18n = isNode ? require('./i18n.js') : root.FlappyI18n;
   // The bird outline data is made ahead of time. Without the file the Acciaieria version still plays.
   var Masks = null;
   if (isNode) {
@@ -87,14 +88,14 @@
       ctx.fillText(String(game.score), c.WIDTH / 2, 70);
     } else if (game.state === 'ready') {
       ctx.font = 'bold 24px sans-serif';
-      ctx.fillText('Tap or press space to start', c.WIDTH / 2, c.HEIGHT / 2 + 80);
+      ctx.fillText(I18n.t('tapStart'), c.WIDTH / 2, c.HEIGHT / 2 + 80);
     } else if (game.state === 'over') {
       ctx.font = 'bold 48px sans-serif';
-      ctx.fillText('game over', c.WIDTH / 2, c.HEIGHT / 2 - 70);
+      ctx.fillText(I18n.t('gameOver'), c.WIDTH / 2, c.HEIGHT / 2 - 70);
       ctx.font = 'bold 32px sans-serif';
-      ctx.fillText('Score: ' + game.score, c.WIDTH / 2, c.HEIGHT / 2 + 30);
+      ctx.fillText(I18n.t('score', { n: game.score }), c.WIDTH / 2, c.HEIGHT / 2 + 30);
       ctx.font = '16px sans-serif';
-      ctx.fillText('Tap or press space to play again', c.WIDTH / 2, c.HEIGHT / 2 + 82);
+      ctx.fillText(I18n.t('tapAgain'), c.WIDTH / 2, c.HEIGHT / 2 + 82);
     }
     if (pretty) {
       ctx.shadowColor = 'rgba(0, 0, 0, 0)';
@@ -133,6 +134,29 @@
     medal: { type: 'triangle', vol: 0.12, notes: [[784, 0.1], [1047, 0.1], [1319, 0.25]] },
     record: { type: 'triangle', vol: 0.14, notes: [[523, 0.09], [659, 0.09], [784, 0.09], [1047, 0.09], [1319, 0.3]] }
   };
+  // The tune gets faster as the score grows: from TUNE_BPM up to 40 beats per minute more at 40 points.
+  function tempoFor(score) {
+    return TUNE_BPM + 40 * Math.max(0, Math.min(1, (score || 0) / 40));
+  }
+
+  // What the phone buzzes for an event, in milliseconds on and off (see navigator.vibrate); none for events not listed.
+  var BUZZ = {
+    star: [10], shield: [15], power: [15], lostLife: [60], shieldBreak: [25],
+    over: [60, 40, 120], record: [30, 40, 30, 40, 90]
+  };
+
+  function buzzFor(name) { return BUZZ[name] || null; }
+
+  // Buttons of a game pad that count as a press, edge by edge. prev and cur are lists of true/false.
+  // Returns the key codes to send: 'Space' for A, B, X and Y, 'Escape' for Start and Back.
+  function padPresses(prev, cur) {
+    var out = [];
+    function fresh(i) { return !!cur[i] && !(prev && prev[i]); }
+    if (fresh(0) || fresh(1) || fresh(2) || fresh(3)) out.push('Space');
+    if (fresh(8) || fresh(9)) out.push('Escape');
+    return out;
+  }
+
   // The tune plays only during a running game with the sound on and no menu open.
   function musicWanted(ctl) {
     return !!(ctl && ctl.screen === 'game' && ctl.sound && !ctl.menuOpen &&
@@ -156,6 +180,20 @@
       gain.gain.setValueAtTime(0.0001, start);
       gain.gain.exponentialRampToValueAtTime(0.06, start + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.0001, start + len * 0.95);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(start);
+      osc.stop(start + len);
+    }
+
+    function bass(freq, start, len) {
+      var osc = ac.createOscillator();
+      var gain = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.07, start + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + len * 0.9);
       osc.connect(gain);
       gain.connect(ac.destination);
       osc.start(start);
@@ -198,7 +236,7 @@
         } catch (e) { failed = true; }
       },
       // Call every frame with whether the tune should be playing.
-      tick: function (wanted) {
+      tick: function (wanted, score) {
         if (failed) return;
         try {
           if (!ac) {
@@ -216,8 +254,10 @@
           if (nextTime < ac.currentTime) nextTime = ac.currentTime;
           while (nextTime < ac.currentTime + AHEAD) {
             var n = TUNE[idx];
-            var len = n[1] * 60 / TUNE_BPM;
+            var len = n[1] * 60 / tempoFor(score);
             if (n[0] > 0) note(n[0], nextTime, len);
+            if (n[0] > 0 && score >= 20 && idx % 2 === 0) bass(n[0] / 2, nextTime, len * 2); // a low line joins in
+
             nextTime += len;
             idx = (idx + 1) % TUNE.length;
           }
@@ -243,7 +283,9 @@
   function pointerPress(ctl, x, y, nowMs) {
     if (ctl.screen === 'start') { ctl.click(x, y); return null; }
     if (ctl.menuVisible()) {
-      if (ctl.click(x, y)) return null;
+      var picked = ctl.click(x, y);
+      if (picked === 'share') return 'share';
+      if (picked) return null;
       return ctl.game.state === 'over' ? ctl.key('Space', nowMs) : null; // a tap beside the game over menu plays again
     }
     if (x >= PAUSE.x && x < PAUSE.x + PAUSE.w && y >= PAUSE.y && y < PAUSE.y + PAUSE.h) {
@@ -275,7 +317,7 @@
   // Small bars under the hearts while slow motion or double points last (real canvas only).
   function drawPowerHud(ctx, game) {
     var items = [];
-    if (game.slowLeft > 0) items.push({ label: 'SLOW', left: game.slowLeft / Game.CONFIG.SLOW_MS, color: '140,120,255' });
+    if (game.slowLeft > 0) items.push({ label: I18n.t('slow'), left: game.slowLeft / Game.CONFIG.SLOW_MS, color: '140,120,255' });
     if (game.doubleLeft > 0) items.push({ label: 'x2', left: game.doubleLeft / Game.CONFIG.DOUBLE_MS, color: '255,190,40' });
     ctx.save();
     ctx.textAlign = 'left';
@@ -289,6 +331,19 @@
       ctx.fillStyle = '#ffffff';
       ctx.fillText(it.label, x + 8, y + 15);
     });
+    ctx.restore();
+  }
+
+  // A short message in a pill at the bottom, e.g. after the score was copied.
+  function drawToast(ctx, text) {
+    ctx.save();
+    ctx.font = 'bold 18px sans-serif';
+    var w = ctx.measureText(text).width + 36;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+    ctx.fillRect(240 - w / 2, 590, w, 34);
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.fillText(text, 240, 613);
     ctx.restore();
   }
 
@@ -308,12 +363,12 @@
       ctx.fillStyle = '#ffd740';
       ctx.font = 'bold 24px sans-serif';
       ctx.textAlign = result.medal ? 'left' : 'center';
-      ctx.fillText('NEW RECORD!', result.medal ? 208 : cx, 304);
+      ctx.fillText(I18n.t('newRecord'), result.medal ? 208 : cx, 304);
       ctx.textAlign = 'center';
     }
     ctx.fillStyle = '#ffffff';
     ctx.font = '20px sans-serif';
-    ctx.fillText('Best: ' + result.best, cx, 378);
+    ctx.fillText(I18n.t('best', { n: result.best }), cx, 378);
     ctx.restore();
   }
   // Draws the whole screen for the controller's current state.
@@ -327,6 +382,7 @@
         hover: ex.hover,
         button: Fx.button,
         has3d: !!ex.has3d,
+        now: now,
         backdrop: function (cx, c) {
           Fx.nightBackdrop(cx, c, now * 0.04, now);
           if (images && images.ghost) {
@@ -408,14 +464,14 @@
       ctx.fillText(String(game.score), cx, 80);
     } else if (game.state === 'ready') {
       ctx.font = 'bold 24px sans-serif';
-      ctx.fillText('Tap or press space to start', cx, c.HEIGHT / 2 + 100);
+      ctx.fillText(I18n.t('tapStart'), cx, c.HEIGHT / 2 + 100);
     } else if (game.state === 'over') {
       ctx.font = 'bold 48px sans-serif';
-      ctx.fillText('game over', cx, c.HEIGHT / 2 - 70);
+      ctx.fillText(I18n.t('gameOver'), cx, c.HEIGHT / 2 - 70);
       ctx.font = 'bold 32px sans-serif';
-      ctx.fillText('Score: ' + game.score, cx, c.HEIGHT / 2 + 30);
+      ctx.fillText(I18n.t('score', { n: game.score }), cx, c.HEIGHT / 2 + 30);
       ctx.font = '16px sans-serif';
-      ctx.fillText('Tap or press space to play again', cx, c.HEIGHT / 2 + 82);
+      ctx.fillText(I18n.t('tapAgain'), cx, c.HEIGHT / 2 + 82);
     }
     ctx.restore();
     if (ex.result && game.state === 'over') drawResult(ctx, ex.result);
@@ -430,6 +486,10 @@
     img.src = ASSETS.ghost;
     img.onload = function () { images.ghost = img; };
     var assets = Theme.createAssets(Theme.browserLoader);
+    var nav = root.navigator || {};
+    I18n.setLang(I18n.detect(nav.language || (nav.languages && nav.languages[0])));
+    document.documentElement.lang = I18n.lang();
+    var reduced = !!(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches);
     // The 3D version is offered when this browser can draw it.
     var stage = document.getElementById('stage');
     var view3d = document.getElementById('view3d');
@@ -441,10 +501,36 @@
     var gameOver = new Audio(ASSETS.gameOver);
 
     var fx = Fx.createFx();
+    fx.reduced = reduced;
     var music = createMusic(root.AudioContext || root.webkitAudioContext);
     var hover = null;
     var track = { game: null, score: 0, stars: 0, shields: 0, powers: 0, state: null, result: null };
-    var records = Records.createRecords((function () { try { return root.localStorage; } catch (e) { return null; } })());
+    var storage = null;
+    try { storage = root.localStorage; } catch (e) { storage = null; }
+    var records = Records.createRecords(storage);
+    function buzz(name) {
+      var pattern = reduced ? null : buzzFor(name);
+      try { if (pattern && nav.vibrate) nav.vibrate(pattern); } catch (e) { /* ignore */ }
+    }
+    var savedSound = null;
+    try { savedSound = storage && storage.getItem('flappy-kiro.sound'); } catch (e) { savedSound = null; }
+    function persistSound() {
+      var now = ctl.sound ? 'on' : 'off';
+      if (now === savedSound) return;
+      savedSound = now;
+      try { storage && storage.setItem('flappy-kiro.sound', now); } catch (e) { /* ignore */ }
+    }
+    function toast(text) { track.toast = { text: text, until: performance.now() + 1800 }; }
+    function doShare() {
+      var g = ctl.game;
+      if (!g) return;
+      var text = I18n.t('shareText', { n: g.score, mode: 'Flappy Kiro - ' + I18n.t(ctl.version) });
+      var url = root.location ? root.location.href.split('#')[0] : '';
+      try {
+        if (nav.share) nav.share({ title: 'Flappy Kiro', text: text, url: url }).catch(function () {});
+        else if (nav.clipboard && nav.clipboard.writeText) nav.clipboard.writeText(text + ' ' + url).then(function () { toast(I18n.t('copied')); }, function () {});
+      } catch (e) { /* ignore */ }
+    }
     // Sounds follow the sound setting of the menu.
     function sfx(name, delayMs) {
       if (!name || !ctl.sound) return;
@@ -459,19 +545,36 @@
       moving: true,
       powers: true,
       has3d: !!r3d,
+      canShare: !!(nav.share || (nav.clipboard && nav.clipboard.writeText)),
       play: function (name) { playSound(name === 'jump' ? jump : gameOver); }
     });
+
+    // Space and Escape, from the keyboard or a game pad.
+    function sendKey(code) {
+      music.unlock();
+      if (ctl.screen === 'start') {
+        if (code === 'Space') { var first = ctl.items()[0]; ctl.click(first.x + 1, first.y + 1); } // a pad starts the first version
+        return;
+      }
+      if (code === 'Space' && ctl.menuOpen) code = 'Escape'; // A closes the pause menu
+      var result = ctl.key(code, performance.now());
+      if (result === 'restart') fx.clear();
+      if (result === 'flap' || result === 'start' || result === 'restart') fx.flap(ctl.game.ghost);
+      persistSound();
+    }
 
     document.addEventListener('keydown', function (e) {
       if (e.code !== 'Space' && e.code !== 'Escape') return;
       e.preventDefault();
       if (e.repeat) return;
-      music.unlock();
-      var result = ctl.key(e.code, performance.now());
-      if (result === 'restart') fx.clear();
-      if (result === 'flap' || result === 'start' || result === 'restart') fx.flap(ctl.game.ghost);
+      sendKey(e.code);
     });
 
+    // Leaving the page (another tab, the phone's home button) pauses a running round.
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden && ctl.screen === 'game' && !ctl.menuOpen && ctl.game && ctl.game.state === 'playing') ctl.key('Escape', performance.now());
+    });
+    var padPrev = [];
     function canvasPoint(e) {
       var r = canvas.getBoundingClientRect();
       return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height };
@@ -482,6 +585,8 @@
       music.unlock();
       var p = canvasPoint(e);
       var result = pointerPress(ctl, p.x, p.y, performance.now());
+      persistSound();
+      if (result === 'share') doShare();
       if (result === 'restart') fx.clear();
       if (result === 'flap' || result === 'start' || result === 'restart') fx.flap(ctl.game.ghost);
     });
@@ -497,10 +602,17 @@
     function loop(now) {
       var dt = Math.min((now - last) / 1000, 0.05);
       last = now;
+      var pads = nav.getGamepads ? nav.getGamepads() : [];
+      var pad = null;
+      for (var pi = 0; pads && pi < pads.length; pi++) if (pads[pi]) { pad = pads[pi]; break; }
+      var padNow = pad ? Array.prototype.map.call(pad.buttons, function (b) { return !!b.pressed; }) : [];
+      padPresses(padPrev, padNow).forEach(sendKey);
+      padPrev = padNow;
       var result = ctl.update(dt, now);
       if (result === 'lostLife' || result === 'over') fx.crash(ctl.game.ghost, result === 'over');
-      if (result === 'lostLife') sfx('life');
-      if (result === 'shieldBreak') { fx.shieldBreak(ctl.game.ghost); sfx('break'); }
+      if (result === 'lostLife') { sfx('life'); buzz('lostLife'); }
+      if (result === 'over') buzz('over');
+      if (result === 'shieldBreak') { fx.shieldBreak(ctl.game.ghost); sfx('break'); buzz('shieldBreak'); }
       if (ctl.game !== track.game) {
         track.game = ctl.game;
         track.score = ctl.game ? ctl.game.score : 0;
@@ -520,19 +632,22 @@
           var sp = cg.pickups[cg.pickups.length - 1];
           if (sp) fx.sparkle(sp.x, sp.y, 'star');
           sfx('star');
+          buzz('star');
         }
         track.stars = cg.starsTaken;
         if (cg.shieldsTaken > track.shields) {
           var hp = cg.shieldPickups[cg.shieldPickups.length - 1];
           if (hp) fx.sparkle(hp.x, hp.y, 'shield');
-          fx.point(cg.ghost.x + cg.ghost.w / 2, cg.ghost.y - 34, 'SHIELD', false);
+          fx.point(cg.ghost.x + cg.ghost.w / 2, cg.ghost.y - 34, I18n.t('shieldPopup'), false);
           sfx('shield');
+          buzz('shield');
         }
         track.shields = cg.shieldsTaken;
         if (cg.powersTaken > track.powers) {
           var pp = cg.powerPickups[cg.powerPickups.length - 1];
-          if (pp) { fx.sparkle(pp.x, pp.y, pp.kind); fx.point(cg.ghost.x + cg.ghost.w / 2, cg.ghost.y - 34, pp.kind === 'slow' ? 'SLOW' : 'x2', pp.kind === 'double'); }
+          if (pp) { fx.sparkle(pp.x, pp.y, pp.kind); fx.point(cg.ghost.x + cg.ghost.w / 2, cg.ghost.y - 34, pp.kind === 'slow' ? I18n.t('slow') : 'x2', pp.kind === 'double'); }
           sfx('power');
+          buzz('power');
         }
         track.powers = cg.powersTaken;
       }
@@ -540,13 +655,13 @@
       var st = ctl.game ? ctl.game.state : null;
       if (st === 'over' && track.state !== 'over') {
         track.result = records.submit(ctl.version, ctl.game.score);
-        if (track.result.isNew) { fx.confetti(); sfx('record', 700); }
+        if (track.result.isNew) { fx.confetti(); sfx('record', 700); buzz('record'); }
         else if (track.result.medal) sfx('medal', 700);
       }
       if (st !== 'over') track.result = null;
       track.state = st;
       fx.update(dt, ctl.screen === 'game' && !ctl.menuOpen ? ctl.game : null);
-      music.tick(musicWanted(ctl));
+      music.tick(musicWanted(ctl), ctl.game ? ctl.game.score : 0);
       var use3d = !!r3d && ctl.version === 'acciaieria3d';
       if (stage) stage.className = use3d ? 'mode3d' : '';
       if (use3d) {
@@ -556,12 +671,13 @@
       } else {
         render(ctx, ctl, assets, images, now, { fx: fx, hover: hover, result: track.result, has3d: !!r3d });
       }
+      if (track.toast && now < track.toast.until) drawToast(ctx, track.toast.text);
       requestAnimationFrame(loop);
     }
     requestAnimationFrame(loop);
   }
 
-  var api = { drawFrame: drawFrame, playSound: playSound, render: render, renderOverlay3d: renderOverlay3d, pointerPress: pointerPress, PAUSE: PAUSE, start: start, ASSETS: ASSETS, TUNE: TUNE, SFX: SFX, musicWanted: musicWanted, createMusic: createMusic };
+  var api = { drawFrame: drawFrame, playSound: playSound, render: render, renderOverlay3d: renderOverlay3d, pointerPress: pointerPress, tempoFor: tempoFor, buzzFor: buzzFor, padPresses: padPresses, PAUSE: PAUSE, start: start, ASSETS: ASSETS, TUNE: TUNE, SFX: SFX, musicWanted: musicWanted, createMusic: createMusic };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document !== 'undefined' && document.getElementById('game')) start();
 })(typeof window !== 'undefined' ? window : this);
