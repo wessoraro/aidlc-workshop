@@ -129,6 +129,7 @@
     shield: { type: 'sine', vol: 0.12, notes: [[523, 0.07], [784, 0.07], [1047, 0.18]] },
     'break': { type: 'sawtooth', vol: 0.07, notes: [[300, 0.25, 80]] },
     life: { type: 'sawtooth', vol: 0.07, notes: [[220, 0.2, 90]] },
+    power: { type: 'triangle', vol: 0.12, notes: [[660, 0.06], [880, 0.06], [1175, 0.14]] },
     medal: { type: 'triangle', vol: 0.12, notes: [[784, 0.1], [1047, 0.1], [1319, 0.25]] },
     record: { type: 'triangle', vol: 0.14, notes: [[523, 0.09], [659, 0.09], [784, 0.09], [1047, 0.09], [1319, 0.3]] }
   };
@@ -262,7 +263,36 @@
       }
     }
     if (game.shield) Fx.shieldAura(ctx, game.ghost, now);
+    for (i = 0; i < game.walls.length; i++) {
+      w = game.walls[i];
+      if (w.power && !w.power.taken) {
+        p = game.starPos(w);
+        Fx.powerItem(ctx, p.x, p.y, w.power.kind, now);
+      }
+    }
   }
+
+  // Small bars under the hearts while slow motion or double points last (real canvas only).
+  function drawPowerHud(ctx, game) {
+    var items = [];
+    if (game.slowLeft > 0) items.push({ label: 'SLOW', left: game.slowLeft / Game.CONFIG.SLOW_MS, color: '140,120,255' });
+    if (game.doubleLeft > 0) items.push({ label: 'x2', left: game.doubleLeft / Game.CONFIG.DOUBLE_MS, color: '255,190,40' });
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 13px sans-serif';
+    items.forEach(function (it, i) {
+      var x = 10, y = 50 + i * 26;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+      ctx.fillRect(x, y, 84, 20);
+      ctx.fillStyle = 'rgba(' + it.color + ', 0.85)';
+      ctx.fillRect(x, y, 84 * clampUnit(it.left), 20);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(it.label, x + 8, y + 15);
+    });
+    ctx.restore();
+  }
+
+  function clampUnit(v) { return Math.max(0, Math.min(1, v)); }
 
   // The best score, the medal and the new record notice on the game over screen (real canvas only).
   // result: { best, isNew, medal } from the records.
@@ -318,6 +348,7 @@
       drawFrame(ctx, ctl.game, images, pretty ? { now: now } : undefined);
     }
     if (pretty) drawShields(ctx, ctl.game, now);
+    if (pretty && ctl.game.state === 'playing') drawPowerHud(ctx, ctl.game);
     if (pretty) ex.fx.drawParticles(ctx);
     if (pretty) ex.fx.end(ctx, begun);
     if (pretty) {
@@ -358,6 +389,7 @@
     ctx.restore();
     ex.fx.drawFlash(ctx, c);
     Fx.vignette(ctx, c);
+    if (game.state === 'playing') drawPowerHud(ctx, game);
     ctx.save();
     ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
     ctx.shadowBlur = 8;
@@ -411,7 +443,7 @@
     var fx = Fx.createFx();
     var music = createMusic(root.AudioContext || root.webkitAudioContext);
     var hover = null;
-    var track = { game: null, score: 0, stars: 0, shields: 0, state: null, result: null };
+    var track = { game: null, score: 0, stars: 0, shields: 0, powers: 0, state: null, result: null };
     var records = Records.createRecords((function () { try { return root.localStorage; } catch (e) { return null; } })());
     // Sounds follow the sound setting of the menu.
     function sfx(name, delayMs) {
@@ -424,6 +456,8 @@
       Game: Game,
       masks: Masks,
       shields: true,
+      moving: true,
+      powers: true,
       has3d: !!r3d,
       play: function (name) { playSound(name === 'jump' ? jump : gameOver); }
     });
@@ -472,6 +506,7 @@
         track.score = ctl.game ? ctl.game.score : 0;
         track.stars = 0;
         track.shields = 0;
+        track.powers = 0;
         fx.clear();
       } else if (ctl.game) {
         var ds = ctl.game.score - track.score;
@@ -494,6 +529,12 @@
           sfx('shield');
         }
         track.shields = cg.shieldsTaken;
+        if (cg.powersTaken > track.powers) {
+          var pp = cg.powerPickups[cg.powerPickups.length - 1];
+          if (pp) { fx.sparkle(pp.x, pp.y, pp.kind); fx.point(cg.ghost.x + cg.ghost.w / 2, cg.ghost.y - 34, pp.kind === 'slow' ? 'SLOW' : 'x2', pp.kind === 'double'); }
+          sfx('power');
+        }
+        track.powers = cg.powersTaken;
       }
       // The round has just ended: keep the best score and cheer a record or a medal.
       var st = ctl.game ? ctl.game.state : null;

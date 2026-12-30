@@ -274,6 +274,43 @@
     ctx.stroke();
   }
 
+  // A floating orb where a power-up waits in a gap. kind: 'slow' (violet hourglass) or 'double' (gold x2).
+  function powerItem(ctx, x, y, kind, now) {
+    if (!fancy(ctx) || typeof ctx.arc !== 'function') return;
+    var by = y + Math.sin((now || 0) / 240) * 4;
+    var slow = kind === 'slow';
+    var g = ctx.createRadialGradient(x - 5, by - 6, 2, x, by, 22);
+    g.addColorStop(0, slow ? 'rgba(225,215,255,0.97)' : 'rgba(255,245,200,0.97)');
+    g.addColorStop(0.6, slow ? 'rgba(130,110,255,0.7)' : 'rgba(255,190,40,0.7)');
+    g.addColorStop(1, slow ? 'rgba(130,110,255,0.15)' : 'rgba(255,190,40,0.15)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, by, 22, 0, 6.2832);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    if (slow) { // an hourglass
+      ctx.beginPath();
+      ctx.moveTo(x - 8, by - 11);
+      ctx.lineTo(x + 8, by - 11);
+      ctx.lineTo(x, by);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(x, by);
+      ctx.lineTo(x + 8, by + 11);
+      ctx.lineTo(x - 8, by + 11);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.font = 'bold 20px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#7a4a00';
+      ctx.fillText('x2', x, by + 7);
+    }
+  }
   var MEDAL_COLORS = {
     gold: ['#ffe27a', '#e0a800', '#8a6400'],
     silver: ['#f2f4f8', '#aab2c0', '#59606e'],
@@ -348,7 +385,7 @@
 
     // A star or a shield picked up: a ring of sparkles. kind: 'star' (gold) or 'shield' (blue).
     fx.sparkle = function (x, y, kind) {
-      var color = kind === 'shield' ? '120,230,255' : '255,215,64';
+      var color = kind === 'shield' ? '120,230,255' : kind === 'slow' ? '160,140,255' : '255,215,64';
       for (var i = 0; i < 22; i++) spark(x, y, 190, 0.7, 4, i % 4 === 0 ? '255,255,255' : color, 40, true);
     };
 
@@ -456,7 +493,7 @@
     fancy: fancy, createFx: createFx, nightBackdrop: nightBackdrop, shadeWalls: shadeWalls,
     groundDecor: groundDecor, daySky: daySky, baseShadows: baseShadows, ghostGlow: ghostGlow, vignette: vignette,
     speedLines: speedLines, button: button, roundRect: roundRect,
-    shieldItem: shieldItem, shieldAura: shieldAura, medal: medal
+    shieldItem: shieldItem, shieldAura: shieldAura, powerItem: powerItem, medal: medal
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FlappyFx = api;

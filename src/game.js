@@ -29,6 +29,14 @@
     STAR_CHANCE: 1 / 8,    // chance that a new pair of walls carries a star
     STAR_POINTS: 10,       // bonus points for one star (the one place to change it)
     STAR_SIZE: 40,         // drawn and pick-up size of a star
+    MOVE_FROM_SCORE: 12,   // from this score on, new walls may move up and down (moving option)
+    MOVE_CHANCE: 0.4,      // share of those walls that move
+    MOVE_AMP: 36,          // how far a moving gap swings from its middle position, in px
+    MOVE_SPEED: 0.011,     // swing speed in radians per px of distance run
+    POWER_CHANCE: 1 / 9,   // chance that a new pair of walls with nothing else carries a power-up (powers option)
+    SLOW_MS: 5000,         // slow motion lasts this long
+    SLOW_FACTOR: 0.6,      // and runs the world at this share of its speed
+    DOUBLE_MS: 8000,       // double points last this long
     SHIELD_CHANCE: 1 / 8,  // chance that a new pair of walls without a star carries a shield (shields option)
     GLOW_MS: 300,          // how long the glow stays where a star was picked up
     BIRD_W: 50,            // drawn size of the Acciaieria bird; bird-masks.js is made for this size
@@ -45,6 +53,8 @@
   //   stars       true to put stars in about 1 of 8 gaps
   //   shields     true to put shields in about 1 of 8 of the other gaps; a shield takes one hit and Ghosty blinks
   //   shieldRandom  number source for shields (default Math.random; it never touches the gap heights)
+  //   moving      true to let some walls swing up and down after MOVE_FROM_SCORE points (moveRandom: its number source)
+  //   powers      true to put slow motion and double points in some gaps (powerRandom: its number source)
   //   looks       list of wall look names to choose from, equal chance
   //   outline     bird masks ({ width, height, frames: [{ rows }] }) for pixel collisions
   //   frames      number of bird pictures to cycle (default: from outline, else 1)
@@ -79,7 +89,12 @@
       starsTaken: 0,        // counters for the sounds and effects of the page
       shieldsTaken: 0,
       shieldBreaks: 0,
-      shieldPickups: []
+      shieldPickups: [],
+      slowLeft: 0,          // milliseconds of slow motion left
+      doubleLeft: 0,        // milliseconds of double points left
+      powersTaken: 0,
+      lastPower: null,
+      powerPickups: []
     };
 
     var minGapY = c.GAP_MARGIN;
@@ -102,7 +117,7 @@
       var last = game.walls[game.walls.length - 1];
       var wall = {
         x: last ? last.x + c.WALL_SPACING : c.FIRST_WALL_X,
-        gapY: nextGapY(last ? last.gapY : undefined), // top of the gap
+        gapY: nextGapY(last ? (last.baseGapY !== undefined ? last.baseGapY : last.gapY) : undefined), // top of the gap
         gapSize: c.GAP_SIZE,
         passed: false
       };
@@ -112,6 +127,17 @@
       }
       if (options.stars && pick() < c.STAR_CHANCE) wall.star = { taken: false };
       else if (options.shields && (options.shieldRandom || Math.random)() < c.SHIELD_CHANCE) wall.shield = { taken: false };
+      else if (options.powers && (options.powerRandom || Math.random)() < c.POWER_CHANCE) {
+        wall.power = { kind: (options.powerRandom || Math.random)() < 0.5 ? 'slow' : 'double', taken: false };
+      }
+      if (options.moving && game.score >= c.MOVE_FROM_SCORE && (options.moveRandom || Math.random)() < c.MOVE_CHANCE) {
+        var room = Math.min(c.MOVE_AMP, wall.gapY - minGapY, maxGapY - wall.gapY);
+        if (room >= 10) { // the swing stays inside the allowed heights
+          wall.baseGapY = wall.gapY;
+          wall.amp = room;
+          wall.phase = (options.moveRandom || Math.random)() * 6.2832;
+        }
+      }
       game.walls.push(wall);
     }
 
@@ -134,6 +160,11 @@
       game.birdFrame = 0;
       game.flapTime = 0;
       game.pickups = [];
+      game.slowLeft = 0;
+      game.doubleLeft = 0;
+      game.powersTaken = 0;
+      game.lastPower = null;
+      game.powerPickups = [];
       game.shield = false;
       game.starsTaken = 0;
       game.shieldsTaken = 0;
@@ -264,7 +295,7 @@
         if (g.x + g.w > p.x - half && g.x < p.x + half && g.y + g.h > p.y - half && g.y < p.y + half) {
           w.star.taken = true;
           game.starsTaken += 1;
-          game.score += c.STAR_POINTS;
+          game.score += c.STAR_POINTS * (game.doubleLeft > 0 ? 2 : 1);
           game.speed = speedFor(game.score);
           game.pickups.push({ x: p.x, y: p.y, at: nowMs || 0 });
           if (game.pickups.length > 8) game.pickups.shift();
@@ -285,6 +316,24 @@
           game.shieldsTaken += 1;
           game.shieldPickups.push({ x: p.x, y: p.y, at: nowMs || 0 });
           if (game.shieldPickups.length > 8) game.shieldPickups.shift();
+        }
+      }
+    }
+
+    function pickUpPowers(nowMs) {
+      var g = game.ghost;
+      var half = c.STAR_SIZE / 2;
+      for (var i = 0; i < game.walls.length; i++) {
+        var w = game.walls[i];
+        if (!w.power || w.power.taken) continue;
+        var p = game.starPos(w);
+        if (g.x + g.w > p.x - half && g.x < p.x + half && g.y + g.h > p.y - half && g.y < p.y + half) {
+          w.power.taken = true;
+          if (w.power.kind === 'slow') game.slowLeft = c.SLOW_MS; else game.doubleLeft = c.DOUBLE_MS;
+          game.powersTaken += 1;
+          game.lastPower = w.power.kind;
+          game.powerPickups.push({ x: p.x, y: p.y, at: nowMs || 0, kind: w.power.kind });
+          if (game.powerPickups.length > 8) game.powerPickups.shift();
         }
       }
     }
@@ -315,9 +364,15 @@
     game.update = function (dt, nowMs) {
       if (game.state !== 'playing') return null;
       var g = game.ghost;
+      var realDt = dt; // timers of blinking and power-ups run in real time, the world in slow motion
+      if (game.slowLeft > 0) {
+        game.slowLeft = Math.max(0, game.slowLeft - realDt * 1000);
+        dt = dt * c.SLOW_FACTOR;
+      }
+      if (game.doubleLeft > 0) game.doubleLeft = Math.max(0, game.doubleLeft - realDt * 1000);
       var blinking = game.blinkLeft > 0;
       if (blinking) {
-        game.blinkLeft = Math.max(0, game.blinkLeft - dt * 1000);
+        game.blinkLeft = Math.max(0, game.blinkLeft - realDt * 1000);
         if (game.blinkLeft === 0) game.blinkWall = null;
       }
 
@@ -331,7 +386,11 @@
       var dx = game.speed * dt;
       game.distance += dx;
       var i;
-      for (i = 0; i < game.walls.length; i++) game.walls[i].x -= dx;
+      for (i = 0; i < game.walls.length; i++) {
+        var mw = game.walls[i];
+        mw.x -= dx;
+        if (mw.amp) mw.gapY = mw.baseGapY + mw.amp * Math.sin(game.distance * c.MOVE_SPEED + mw.phase); // swinging walls
+      }
 
       while (game.walls.length && game.walls[0].x + c.WALL_WIDTH < 0) game.walls.shift();
       while (game.walls[game.walls.length - 1].x < c.WIDTH + c.WALL_SPACING) addWall();
@@ -340,7 +399,7 @@
         var w = game.walls[i];
         if (!w.passed && w.x + c.WALL_WIDTH < g.x) {
           w.passed = true;
-          game.score += 1;
+          game.score += game.doubleLeft > 0 ? 2 : 1;
           game.speed = speedFor(game.score);
         }
       }
@@ -353,6 +412,7 @@
       }
       pickUpStars(nowMs);
       pickUpShields(nowMs);
+      pickUpPowers(nowMs);
       return null;
     };
 

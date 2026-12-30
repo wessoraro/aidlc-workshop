@@ -266,6 +266,75 @@
     return g;
   }
 
+  // A power-up orb: violet with an hourglass (slow motion) or gold with "x2" (double points).
+  function buildPowerItem(T, halo, kind) {
+    var g = new T.Group();
+    var slow = kind === 'slow';
+    var col = slow ? 0x8c78ff : 0xffbe28, em = slow ? 0x3a2a9a : 0x8a5a00;
+    g.add(new T.Mesh(new T.SphereGeometry(20, 24, 16), new T.MeshPhongMaterial({
+      color: col, emissive: em, transparent: true, opacity: 0.45, depthWrite: false, shininess: 150
+    })));
+    var inner = new T.Group();
+    var glyph = new T.MeshStandardMaterial({ color: 0xffffff, emissive: col, emissiveIntensity: 0.8, roughness: 0.3 });
+    if (slow) { // an hourglass: two cones tip to tip
+      var a = new T.Mesh(new T.ConeGeometry(8, 12, 14), glyph);
+      a.position.y = 6;
+      a.rotation.z = Math.PI;
+      var b = new T.Mesh(new T.ConeGeometry(8, 12, 14), glyph);
+      b.position.y = -6;
+      inner.add(a);
+      inner.add(b);
+    } else {
+      var tex = makeTexture(T, 64, 64, function (c, w, h) {
+        c.fillStyle = 'rgba(0,0,0,0)';
+        c.clearRect(0, 0, w, h);
+        c.fillStyle = '#7a4a00';
+        c.font = 'bold 44px Arial, sans-serif';
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText('x2', w / 2, h / 2 + 2);
+      });
+      var plane = new T.Mesh(new T.PlaneGeometry(28, 28), new T.MeshBasicMaterial({ map: tex, transparent: true, color: tex ? 0xffffff : 0x7a4a00 }));
+      plane.position.z = 1;
+      inner.add(plane);
+      var coin = new T.Mesh(new T.CylinderGeometry(11, 11, 4, 20), glyph);
+      coin.rotation.x = Math.PI / 2;
+      coin.position.z = -1;
+      inner.add(coin);
+    }
+    g.add(inner);
+    g.add(new T.Mesh(new T.TorusGeometry(20, 1.3, 8, 32), new T.MeshStandardMaterial({ color: 0xffffff, emissive: col, emissiveIntensity: 0.9 })));
+    if (halo) {
+      var h = new T.Sprite(new T.SpriteMaterial({ map: halo, color: col, transparent: true, opacity: 0.5, depthWrite: false, blending: T.AdditiveBlending }));
+      h.scale.set(95, 95, 1);
+      g.add(h);
+    }
+    g.userData.inner = inner;
+    g.userData.slow = slow;
+    return g;
+  }
+
+  // Lowers the quality when frames take too long, so weak devices stay playable.
+  // feed(ms) is called with the time of each frame and returns the new level (0 best, 2 lowest) when it changes, else null.
+  function createGovernor(opts) {
+    opts = opts || {};
+    var limit = opts.limitMs || 30, span = opts.frames || 90;
+    var level = 0, sum = 0, n = 0;
+    return {
+      level: function () { return level; },
+      feed: function (ms) {
+        if (!(ms > 0) || ms > 250) return null; // a stalled tab says nothing about the speed
+        sum += ms;
+        n++;
+        if (n < span) return null;
+        var avg = sum / n;
+        sum = 0;
+        n = 0;
+        if (avg > limit && level < 2) { level++; return level; }
+        return null;
+      }
+    };
+  }
   // ---------------------------------------------------------------- the world
 
   // T: the THREE namespace. cfg: game.js CONFIG. quality: { shadowSize } (0 turns the shadows off).
@@ -623,23 +692,24 @@
       var gapBottom = H - (wall.gapY + wall.gapSize);
       if (look === 'crane') {
         crane(g, gapTop, H + 500, true);
-        crane(g, G - 20, gapBottom, false);
+        crane(g, G - 100, gapBottom, false);
       } else {
         pipe(g, look, gapTop, H + 500, true);
-        pipe(g, look, G - 20, gapBottom, false);
+        pipe(g, look, G - 100, gapBottom, false);
       }
       shadow(g, true, true);
       var pickups = {};
       if (wall.star) { pickups.star = buildStar(T, env, glowTex); pickupsRoot.add(pickups.star); }
       if (wall.shield) { pickups.shield = buildShieldItem(T, glowTex); pickupsRoot.add(pickups.shield); }
+      if (wall.power) { pickups.power = buildPowerItem(T, glowTex, wall.power.kind); pickupsRoot.add(pickups.power); }
       scene.add(g);
-      return { group: g, pickups: pickups };
+      return { group: g, pickups: pickups, builtGap: wall.gapY };
     }
 
     function removeWall(entry) {
       scene.remove(entry.group);
       disposeTree(entry.group);
-      ['star', 'shield'].forEach(function (k) {
+      ['star', 'shield', 'power'].forEach(function (k) {
         if (entry.pickups[k]) { pickupsRoot.remove(entry.pickups[k]); disposeTree(entry.pickups[k]); }
       });
     }
@@ -717,6 +787,7 @@
           if (!entry) { entry = buildWall(wall); walls.set(wall, entry); }
           var cx = wall.x + WW / 2;
           entry.group.position.x = cx;
+          entry.group.position.y = entry.builtGap - wall.gapY; // a swinging wall: the whole thing slides
           var py = H - (wall.gapY + wall.gapSize / 2);
           if (entry.pickups.star) {
             var st = entry.pickups.star;
@@ -734,6 +805,12 @@
             sh.userData.core.rotation.y = now / 270;
             sh.userData.ring.rotation.y = now / 600;
             sh.userData.ring2.rotation.z = now / 450;
+          }
+          if (entry.pickups.power) {
+            var pw = entry.pickups.power;
+            pw.visible = !wall.power.taken;
+            pw.position.set(cx, py + Math.sin(now / 240) * 4, 0);
+            if (pw.userData.slow) pw.userData.inner.rotation.z = now / 700; else pw.userData.inner.rotation.y = Math.sin(now / 420) * 0.6;
           }
         });
       }
@@ -763,7 +840,8 @@
       var s = Math.min(w / hero.width, h / hero.height);
       var vy = gh ? gh.vy : 0;
       var squash = state === 'playing' ? clamp(-vy / 2200, -0.1, 0.12) : 0; // stretches when rising
-      hero.group.scale.set(s * (1 - squash * 0.6), s * (1 + squash), s);
+      var big = 1.12; // drawn a little bigger than the hit area, so the bird reads well from the camera
+      hero.group.scale.set(s * big * (1 - squash * 0.6), s * big * (1 + squash), s * big);
       hero.group.position.set(cxh, cyh, 0);
       var tilt = state === 'ready' ? 0 : -clamp(vy / 900, -0.4, 0.7);
       if (state === 'over') { deadAngle += (-1.15 - deadAngle) * Math.min(1, dt * 5); tilt = deadAngle; } else { deadAngle = 0; }
@@ -806,6 +884,12 @@
       computeTransform();
     };
 
+    // level 0: everything; 1: lower resolution; 2: and no shadows (set by the renderer's governor)
+    world.setQuality = function (level) {
+      sun.castShadow = level < 2 && !!quality.shadowSize;
+      scene.traverse(function (o) { if (o.material) { var ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(function (m) { m.needsUpdate = true; }); } });
+    };
+
     world.dispose = function () {
       walls.forEach(removeWall);
       walls.clear();
@@ -834,13 +918,15 @@
     renderer.toneMappingExposure = 1.1;
     var world = null;
     var size = { w: 0, h: 0 };
+    var governor = createGovernor();
+    var lastNow = null;
 
     function fit() {
       var w = canvas.clientWidth, h = canvas.clientHeight;
       if (!w || !h || (w === size.w && h === size.h)) return;
       size.w = w;
       size.h = h;
-      renderer.setPixelRatio(Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, touch ? 1.6 : 2));
+      renderer.setPixelRatio(governor.level() >= 1 ? 1 : Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, touch ? 1.6 : 2));
       renderer.setSize(w, h, false);
     }
 
@@ -849,6 +935,13 @@
       // game may be null.
       render: function (game, now, opts) {
         if (!world) world = createWorld(T, cfg, { shadowSize: touch ? 1024 : 2048 });
+        var lvl = lastNow === null ? null : governor.feed(now - lastNow);
+        lastNow = now;
+        if (lvl !== null) {
+          size.w = 0; // the resolution is set again below
+          if (lvl >= 2) renderer.shadowMap.enabled = false;
+          world.setQuality(lvl);
+        }
         world.update(game, now, opts);
         fit();
         renderer.render(world.scene, world.camera);
@@ -857,7 +950,7 @@
     };
   }
 
-  var api = { createWorld: createWorld, createRenderer: createRenderer, MOMENTS: MOMENTS };
+  var api = { createWorld: createWorld, createRenderer: createRenderer, createGovernor: createGovernor, MOMENTS: MOMENTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FlappyRender3d = api;
 })(typeof window !== 'undefined' ? window : this);

@@ -251,3 +251,47 @@ test('3D14 the bird falls into a limp pose when the round is over and blinks its
   assert.ok(world.hero.group.rotation.z < up - 0.5, 'nose down');
   assert.ok(world.hero.eyes.every((e) => e.scale.y < 0.5), 'squinting');
 });
+
+test('3D15 power-up orbs show until taken, and a swinging wall slides as a whole', () => {
+  const world = R3D.createWorld(THREE, C);
+  const game = newGame({ powers: true, powerRandom: (() => { const v = [0.05, 0.1, 0.05, 0.9]; let i = 0; return () => v[i++ % 4]; })() });
+  play(game, 5);
+  world.update(game, 0, {});
+  const orb = world.walls.get(game.walls[0]).pickups.power;
+  assert.ok(orb && orb.visible);
+  assert.strictEqual(orb.userData.slow, true);
+  assert.strictEqual(world.walls.get(game.walls[1]).pickups.power.userData.slow, false);
+  game.walls[0].power.taken = true;
+  world.update(game, 16, {});
+  assert.strictEqual(orb.visible, false);
+
+  const mover = newGame({ moving: true, moveRandom: () => 0 });
+  mover.score = C.MOVE_FROM_SCORE;
+  play(mover, 300);
+  const w = mover.walls.find((x) => x.amp);
+  assert.ok(w, 'a swinging wall');
+  world.update(mover, 0, {});
+  const entry = world.walls.get(w);
+  assert.ok(Math.abs(entry.group.position.y - (entry.builtGap - w.gapY)) < 1e-9);
+  mover.distance += 60;
+  w.gapY = w.baseGapY + w.amp * Math.sin(mover.distance * C.MOVE_SPEED + w.phase);
+  world.update(mover, 16, {});
+  assert.ok(Math.abs(entry.group.position.y - (entry.builtGap - w.gapY)) < 1e-9, 'it follows the gap');
+});
+
+test('3D16 the quality governor lowers the level only when frames stay slow', () => {
+  const fast = R3D.createGovernor();
+  for (let i = 0; i < 300; i++) assert.strictEqual(fast.feed(16), null);
+  assert.strictEqual(fast.level(), 0);
+  const slow = R3D.createGovernor();
+  let changes = [];
+  for (let i = 0; i < 400; i++) { const r = slow.feed(45); if (r !== null) changes.push(r); }
+  assert.deepStrictEqual(changes, [1, 2], 'two steps down, then it stops');
+  assert.strictEqual(slow.level(), 2);
+  const stalls = R3D.createGovernor();
+  for (let i = 0; i < 300; i++) stalls.feed(900); // a hidden tab
+  assert.strictEqual(stalls.level(), 0);
+  const brief = R3D.createGovernor();
+  for (let i = 0; i < 89; i++) brief.feed(60);
+  assert.strictEqual(brief.level(), 0, 'it waits for a whole window of frames');
+});
