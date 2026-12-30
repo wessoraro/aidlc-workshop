@@ -420,3 +420,111 @@ test('3D22 the ground takes the colour of the evening', () => {
   const dusk = grass.color;
   assert.ok(dusk.r < 0.8 && dusk.b > dusk.r, 'darker and bluer');
 });
+
+const alive = (world) => world.parts.sparks.list.filter((s) => s.life > 0);
+
+test('3D23 hot pipes throw sparks that fall and fade; steel pipes and cranes throw none; the pool has a limit', () => {
+  for (const look of ['steel', 'crane']) {
+    const world = R3D.createWorld(THREE, C);
+    const game = newGame({ looks: [look] });
+    game.press(0);
+    fly(world, game, 90);
+    assert.strictEqual(alive(world).length, 0, look);
+  }
+  const world = R3D.createWorld(THREE, C);
+  const game = newGame({ looks: ['hot'] });
+  game.press(0);
+  fly(world, game, 90);
+  const sparks = alive(world);
+  assert.ok(sparks.length > 10, 'sparks fly from the hot pipes');
+  assert.ok(world.parts.sparks.list.length === 180, 'a fixed pool');
+  const s = sparks[0];
+  const y0 = s.y, vy0 = s.vy;
+  world.update(game, 90 * 16 + 16, {});
+  assert.ok(s.vy < vy0, 'gravity pulls them down');
+  game.state = 'over'; // no new sparks once the round is over
+  for (let i = 0; i < 200; i++) world.update(game, 2000 + i * 16, {});
+  assert.strictEqual(alive(world).length, 0, 'they burn out');
+  assert.ok(y0 !== undefined);
+});
+
+test('3D24 pickups and hits burst into sparks of their colour; a lost life and the end of the round throw feathers', () => {
+  const world = R3D.createWorld(THREE, C);
+  const game = newGame({ lives: 3 });
+  game.press(0);
+  fly(world, game, 5);
+  const before = alive(world).length;
+  game.starsTaken += 1;
+  game.pickups.push({ x: 200, y: 300, at: 0 });
+  world.update(game, 200, {});
+  const gold = alive(world).filter((s) => s.c[1] > 0.8 && s.c[2] < 0.5);
+  assert.ok(gold.length >= 20 && alive(world).length > before, 'a golden burst for a star');
+  game.shieldBreaks += 1;
+  world.update(game, 216, {});
+  assert.ok(alive(world).filter((s) => s.c[2] > 0.9 && s.c[0] < 0.6).length >= 30, 'a blue burst when the shield breaks');
+  const visible = () => world.parts.feathers.filter((f) => f.mesh.visible).length;
+  assert.strictEqual(visible(), 0);
+  game.lives -= 1;
+  world.update(game, 232, {});
+  assert.strictEqual(visible(), 16, 'feathers for a lost life');
+  game.state = 'over';
+  world.update(game, 248, {});
+  assert.strictEqual(visible(), 28, 'a big burst at the end');
+});
+
+test('3D25 feathers flutter down slowly and then vanish', () => {
+  const world = R3D.createWorld(THREE, C);
+  const game = newGame();
+  game.press(0);
+  fly(world, game, 5);
+  game.state = 'over';
+  world.update(game, 100, {});
+  const f = world.parts.feathers[0];
+  for (let i = 1; i <= 60; i++) world.update(game, 100 + i * 16, {});
+  assert.ok(f.vy >= -60 - 1e-9, 'they never fall faster than a feather');
+  assert.ok(f.mesh.visible);
+  for (let i = 61; i <= 220; i++) world.update(game, 100 + i * 16, {});
+  assert.ok(world.parts.feathers.every((x) => !x.mesh.visible), 'all gone after a few seconds');
+});
+
+test('3D26 the steel bars ride the conveyor and the gantry trolley travels along its beam', () => {
+  const world = R3D.createWorld(THREE, C);
+  world.update(null, 0, {});
+  const bar = world.parts.belts[0].bars[0].mesh;
+  const trolley = world.parts.gantries[0].trolley;
+  const x0 = bar.position.x, t0 = trolley.position.x;
+  world.update(null, 1500, {});
+  assert.notStrictEqual(bar.position.x, x0, 'the bar moved');
+  world.update(null, 6000, {});
+  assert.notStrictEqual(trolley.position.x, t0, 'the trolley moved');
+  for (let i = 0; i < 100; i++) {
+    world.update(null, i * 97, {});
+    world.parts.belts.forEach((b) => b.bars.forEach((br) => {
+      assert.ok(Math.abs(br.mesh.position.x) <= 210 + 1e-9, 'bars stay on the belt');
+      assert.ok(br.mesh.scale.x >= 0 && br.mesh.scale.x <= 1);
+    }));
+    assert.ok(Math.abs(trolley.position.x) <= 140 + 1e-9, 'the trolley stays on the beam');
+  }
+});
+
+test('3D27 the glow is only made for a renderer that can draw off screen', () => {
+  assert.strictEqual(R3D.createBloom(THREE, null), null);
+  assert.strictEqual(R3D.createBloom(THREE, {}), null);
+  assert.strictEqual(R3D.createBloom(THREE, { capabilities: {}, setRenderTarget() {} }), null, 'no drawing buffer size');
+});
+
+test('3D28 before the start the camera swings around the bird; in the round it stops swinging', () => {
+  const world = R3D.createWorld(THREE, C);
+  const game = newGame();
+  const xs = [];
+  for (let i = 0; i < 1300; i++) { world.update(game, i * 16, {}); if (i > 200) xs.push(world.camera.position.x); } // one full swing is about 16 seconds
+  assert.ok(Math.max(...xs) - Math.min(...xs) > 40, 'a slow swing before the start');
+  game.press(0);
+  const ys = [];
+  for (let i = 1300; i < 2400; i++) {
+    game.ghost.y = 260; game.ghost.vy = 0;
+    world.update(game, i * 16, {});
+    if (i > 1600) ys.push(world.camera.position.x);
+  }
+  assert.ok(Math.max(...ys) - Math.min(...ys) < 15, 'only the gentle sway in the round');
+});

@@ -737,6 +737,154 @@
     var trailDay = new T.Color(0xffe9a8), trailDusk = new T.Color(0xb9a8ff);
     var parts = { trail: trail, fireflies: fireflies, flock: flock, flares: flares, shooting: shoot, rays: sunRays };
 
+    // ---- sparks: from hot pipes, a burst for a star, a shield or a power-up, and when the bird is hit
+    var SPARKS = 180;
+    var spPos = new Float32Array(SPARKS * 3), spCol = new Float32Array(SPARKS * 3);
+    var sparkList = [];
+    for (var spi = 0; spi < SPARKS; spi++) sparkList.push({ life: 0, max: 1, x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0, c: [1, 1, 1], grav: 0 });
+    var spGeo = new T.BufferGeometry();
+    spGeo.setAttribute('position', new T.BufferAttribute(spPos, 3));
+    spGeo.setAttribute('color', new T.BufferAttribute(spCol, 3));
+    var sparkPoints = new T.Points(spGeo, new T.PointsMaterial({ size: 9, map: glowTex, vertexColors: true, transparent: true, depthWrite: false, blending: T.AdditiveBlending, fog: false }));
+    sparkPoints.frustumCulled = false;
+    scene.add(sparkPoints);
+    var sparkIdx = 0;
+    var SPARK_HOT = [1, 0.6, 0.16], SPARK_GOLD = [1, 0.84, 0.3], SPARK_CYAN = [0.45, 0.9, 1], SPARK_VIOLET = [0.66, 0.55, 1], SPARK_WHITE = [1, 0.95, 0.9];
+    function emitSpark(x, y, z, vx, vy, vz, life, color, grav) {
+      var s = sparkList[sparkIdx++ % SPARKS];
+      s.x = x; s.y = y; s.z = z; s.vx = vx; s.vy = vy; s.vz = vz;
+      s.life = s.max = life; s.c = color; s.grav = grav;
+    }
+    function sparkBurst(x, y, n, speed, color, grav, life) {
+      for (var k = 0; k < n; k++) {
+        var a = rnd() * 6.2832, e = (rnd() - 0.5) * 2.4, v = speed * (0.4 + rnd() * 0.6);
+        emitSpark(x, y, 4, Math.cos(a) * Math.cos(e) * v, Math.sin(a) * Math.cos(e) * v, Math.sin(e) * v, life * (0.6 + rnd() * 0.5), color, grav);
+      }
+    }
+    function updateSparks(dt, scroll) {
+      for (var k = 0; k < SPARKS; k++) {
+        var s = sparkList[k];
+        if (s.life > 0) {
+          s.life -= dt;
+          s.vy -= s.grav * dt;
+          s.vx *= Math.exp(-dt * 0.8);
+          s.x += (s.vx - scroll) * dt;
+          s.y += s.vy * dt;
+          s.z += s.vz * dt;
+          var f = Math.max(0, s.life / s.max);
+          spPos[k * 3] = s.x; spPos[k * 3 + 1] = s.y; spPos[k * 3 + 2] = s.z;
+          spCol[k * 3] = s.c[0] * f; spCol[k * 3 + 1] = s.c[1] * f; spCol[k * 3 + 2] = s.c[2] * f;
+        } else {
+          spPos[k * 3 + 1] = -999;
+          spCol[k * 3] = spCol[k * 3 + 1] = spCol[k * 3 + 2] = 0;
+        }
+      }
+      spGeo.attributes.position.needsUpdate = true;
+      spGeo.attributes.color.needsUpdate = true;
+    }
+
+    // ---- feathers that fly off when the bird is hit, and flutter down
+    var leaf = new T.Shape();
+    leaf.moveTo(0, -6);
+    leaf.quadraticCurveTo(3.6, 0, 0, 7);
+    leaf.quadraticCurveTo(-3.6, 0, 0, -6);
+    var leafGeo = new T.ShapeGeometry(leaf);
+    var feathers = [];
+    for (var fe = 0; fe < 28; fe++) {
+      var fm = new T.Mesh(leafGeo, new T.MeshStandardMaterial({ color: fe % 4 === 0 ? 0xeaeef4 : 0x3b4558, roughness: 0.7, side: T.DoubleSide, transparent: true, opacity: 0 }));
+      fm.visible = false;
+      scene.add(fm);
+      feathers.push({ mesh: fm, life: 0, vx: 0, vy: 0, vz: 0, spin: 0, wob: 0 });
+    }
+    var featherIdx = 0;
+    function featherBurst(x, y, n) {
+      for (var k = 0; k < n; k++) {
+        var f = feathers[featherIdx++ % feathers.length];
+        var a = rnd() * 6.2832, v = 90 + rnd() * 170;
+        f.life = 1.4 + rnd() * 0.8;
+        f.vx = Math.cos(a) * v; f.vy = Math.sin(a) * v + 60; f.vz = (rnd() - 0.5) * 120;
+        f.spin = (rnd() - 0.5) * 14; f.wob = rnd() * 6;
+        f.mesh.position.set(x, y, 0);
+        f.mesh.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3);
+        f.mesh.scale.setScalar(0.8 + rnd() * 0.6);
+        f.mesh.visible = true;
+      }
+    }
+    function updateFeathers(dt, scroll, now) {
+      feathers.forEach(function (f) {
+        if (f.life <= 0) { f.mesh.visible = false; return; }
+        f.life -= dt;
+        f.vy = Math.max(f.vy - 300 * dt, -60); // they float: a slow fall once the push is spent
+        f.vx *= Math.exp(-dt * 2.2);
+        f.vz *= Math.exp(-dt * 2.2);
+        f.mesh.position.x += (f.vx - scroll + Math.sin(now / 180 + f.wob) * 30) * dt;
+        f.mesh.position.y += f.vy * dt;
+        f.mesh.position.z += f.vz * dt;
+        f.mesh.rotation.x += f.spin * dt;
+        f.mesh.rotation.z += f.spin * 0.6 * dt;
+        f.mesh.material.opacity = clamp(f.life / 0.5, 0, 1);
+        if (f.life <= 0) f.mesh.visible = false;
+      });
+    }
+
+    // ---- a conveyor of glowing steel bars in front of the halls
+    var ingotMat = new T.MeshStandardMaterial({ color: 0xd8400c, emissive: 0xff3a00, emissiveIntensity: 1.0, roughness: 0.4 });
+    var beltMat = new T.MeshStandardMaterial({ color: 0x2c3036, roughness: 0.8, metalness: 0.4 });
+    var legMat = new T.MeshStandardMaterial({ color: 0x4a515a, roughness: 0.6, metalness: 0.6 });
+    var belts = [];
+    for (var bc = 0; bc < 3; bc++) {
+      var belt = new T.Group();
+      addTo(belt, new T.Mesh(new T.BoxGeometry(420, 7, 34), beltMat), 0, G + 34, 0);
+      for (var bl = -200; bl <= 200; bl += 80) addTo(belt, new T.Mesh(new T.BoxGeometry(6, 34, 6), legMat), bl, G + 17, 12);
+      var bars = [];
+      for (var ig = 0; ig < 5; ig++) {
+        var bar = new T.Mesh(new T.BoxGeometry(34, 9, 20), ingotMat);
+        bar.position.set(-200 + ig * 84, G + 42, 0);
+        belt.add(bar);
+        bars.push({ mesh: bar, base: ig * 84 });
+      }
+      shadow(belt, true, true);
+      belt.position.z = -190;
+      addParallax(belt, (function (bi) { return function (dist) { return wrap(bi * 760 - dist * 0.5, 2280) - 520; }; })(bc));
+      belts.push({ group: belt, bars: bars });
+    }
+    animators.push(function (now) {
+      belts.forEach(function (b) {
+        b.bars.forEach(function (br) {
+          var x = wrap(br.base + now * 0.05, 420) - 210; // they ride along the belt
+          br.mesh.position.x = x;
+          br.mesh.scale.x = smooth((210 - Math.abs(x)) / 24); // and grow in and out at the ends
+        });
+      });
+      ingotMat.emissiveIntensity = 1.0 + Math.sin(now / 300) * 0.15;
+    });
+
+    // ---- a gantry crane far away, its trolley carrying a ladle of molten steel back and forth
+    var gantryMat = new T.MeshStandardMaterial({ color: 0xd9a21a, roughness: 0.55, metalness: 0.4 });
+    var moltenMat = new T.MeshStandardMaterial({ color: 0xffb040, emissive: 0xff6a00, emissiveIntensity: 2.2 });
+    var gantries = [];
+    for (var gc = 0; gc < 2; gc++) {
+      var gan = new T.Group();
+      [-180, 180].forEach(function (x) { addTo(gan, new T.Mesh(new T.BoxGeometry(14, 290, 14), gantryMat), x, G + 145, 0); });
+      addTo(gan, new T.Mesh(new T.BoxGeometry(400, 20, 22), gantryMat), 0, G + 296, 0);
+      var trolley = new T.Group();
+      addTo(trolley, new T.Mesh(new T.BoxGeometry(44, 18, 34), legMat), 0, G + 278, 0);
+      addTo(trolley, new T.Mesh(new T.CylinderGeometry(1.4, 1.4, 90, 6), legMat), 0, G + 225, 0);
+      addTo(trolley, new T.Mesh(new T.CylinderGeometry(22, 15, 32, 16), legMat), 0, G + 166, 0);
+      addTo(trolley, new T.Mesh(new T.CylinderGeometry(20, 20, 3, 16), moltenMat), 0, G + 182, 0);
+      gan.add(trolley);
+      gan.position.z = -560;
+      addParallax(gan, (function (gi) { return function (dist) { return wrap(gi * 900 + 300 - dist * 0.09, 1800) - 500; }; })(gc));
+      gantries.push({ group: gan, trolley: trolley, phase: gc * 2.1 });
+    }
+    animators.push(function (now) {
+      gantries.forEach(function (g) { g.trolley.position.x = Math.sin(now / 4200 + g.phase) * 140; });
+      moltenMat.emissiveIntensity = 2.1 + Math.sin(now / 170) * 0.3;
+    });
+    parts.sparks = { points: sparkPoints, list: sparkList };
+    parts.feathers = feathers;
+    parts.belts = belts;
+    parts.gantries = gantries;
     // ---- the bird and its light
     var hero = buildBird(T, env);
     scene.add(hero.group);
@@ -844,7 +992,7 @@
         }
       }
       scene.add(g);
-      return { group: g, pickups: pickups, builtGap: wall.gapY, steam: steam, steamY: gapBottom };
+      return { group: g, pickups: pickups, builtGap: wall.gapY, steam: steam, steamY: gapBottom, topY: gapTop, look: look, sparkT: 0 };
     }
 
     function removeWall(entry) {
@@ -901,7 +1049,7 @@
       if (sunGlow) sunGlow.position.set(400 + p * 40, 560 - p * 380, -1510);
     }
 
-    var lastNow = 0, kick = 0, overT = 0, deadAngle = 0, blinkAt = 2500, readyT = 0, starKick = 0, lastStars = 0;
+    var lastNow = 0, kick = 0, overT = 0, deadAngle = 0, blinkAt = 2500, readyT = 0, starKick = 0, lastStars = 0, lastEvents = null;
     var ph = { p: 0 };
 
     // game may be null (nothing is running). opts: { shake: { x, y } }
@@ -939,6 +1087,16 @@
             s.sprite.scale.setScalar(16 + u * 34);
             s.sprite.material.opacity = (1 - u) * Math.min(u * 6, 1) * 0.4;
           });
+          if (entry.look === 'hot' && state !== 'over' && cx > -60 && cx < W + 60) {
+            entry.sparkT += dt * 14;
+            while (entry.sparkT >= 1) {
+              entry.sparkT -= 1;
+              var side = rnd() < 0.5 ? -1 : 1;
+              var fromTop = rnd() < 0.4;
+              emitSpark(cx + side * (WW / 2 + 4) * (0.4 + rnd() * 0.6), (fromTop ? entry.topY : entry.steamY) + entry.group.position.y, WW / 2 - 2,
+                side * (20 + rnd() * 60), fromTop ? -(10 + rnd() * 40) : 60 + rnd() * 120, 10 + rnd() * 30, 0.7 + rnd() * 0.6, SPARK_HOT, 520);
+            }
+          }
           var py = H - (wall.gapY + wall.gapSize / 2);
           if (entry.pickups.star) {
             var st = entry.pickups.star;
@@ -1012,6 +1170,27 @@
       hero.eyes.forEach(function (e) { e.scale.y = blink; });
       if (heroGlow) heroGlow.position.set(cxh, cyh, 0);
       heroLight.position.set(cxh + 20, cyh + 30, 90);
+      // events of the round: bursts of sparks for pickups and hits, feathers when the bird is hurt
+      if (game) {
+        var ev = { stars: game.starsTaken || 0, shields: game.shieldsTaken || 0, powers: game.powersTaken || 0, breaks: game.shieldBreaks || 0, lives: game.lives, state: state };
+        var pv = lastEvents;
+        if (pv && pv.game === game) {
+          var lastOf = function (list) { return list && list.length ? list[list.length - 1] : null; };
+          var at = function (p) { return p ? [p.x, H - p.y] : [cxh, cyh]; };
+          var q;
+          if (ev.stars > pv.stars) { q = at(lastOf(game.pickups)); sparkBurst(q[0], q[1], 34, 240, SPARK_GOLD, 120, 0.8); }
+          if (ev.shields > pv.shields) { q = at(lastOf(game.shieldPickups)); sparkBurst(q[0], q[1], 26, 200, SPARK_CYAN, 60, 0.8); }
+          if (ev.powers > pv.powers) { var lp = lastOf(game.powerPickups); q = at(lp); sparkBurst(q[0], q[1], 30, 220, lp && lp.kind === 'slow' ? SPARK_VIOLET : SPARK_GOLD, 60, 0.8); }
+          if (ev.breaks > pv.breaks) sparkBurst(cxh, cyh, 44, 300, SPARK_CYAN, 160, 0.9);
+          if (ev.lives < pv.lives && ev.state === 'playing') { featherBurst(cxh, cyh, 16); sparkBurst(cxh, cyh, 24, 260, SPARK_WHITE, 300, 0.6); }
+          if (ev.state === 'over' && pv.state !== 'over') { featherBurst(cxh, cyh, 28); sparkBurst(cxh, cyh, 40, 320, SPARK_HOT, 380, 0.9); }
+        }
+        ev.game = game;
+        lastEvents = ev;
+      }
+      var scroll = state === 'playing' && game ? game.speed * (game.slowLeft > 0 ? cfg.SLOW_FACTOR : 1) : 0;
+      updateSparks(dt, scroll);
+      updateFeathers(dt, scroll, now);
       // the trail: a new light behind the bird now and then, each drifting back with the world and fading
       trailT += dt;
       if (state === 'playing' && trailT > 0.035) {
@@ -1056,8 +1235,9 @@
       readyT += ((state === 'ready' ? 1 : 0) - readyT) * Math.min(1, dt * 2.2);
       camera.fov = 40 + kick * 1.6 + speedK * 4.5 + readyT * 4 - starKick * 2 - overT * 3;
       camera.updateProjectionMatrix();
-      camera.position.set(CAM.x + Math.sin(now / 2300) * 6 + sx - overT * 25, CAM.y + Math.sin(now / 1900) * 3 + follow * 0.6 + sy - overT * 10, CAM.z + readyT * 110 - overT * 70);
-      camera.lookAt(AIM.x + sx * 0.5 + overT * (cxh - AIM.x) * 0.25, AIM.y + follow + sy * 0.5 + overT * (cyh - AIM.y) * 0.25, AIM.z);
+      var orbit = readyT * Math.sin(now / 2600) * 90; // before the start the camera swings slowly around the bird
+      camera.position.set(CAM.x + Math.sin(now / 2300) * 6 + sx - overT * 25 + orbit, CAM.y + Math.sin(now / 1900) * 3 + follow * 0.6 + sy - overT * 10 + readyT * 24, CAM.z + readyT * 110 - overT * 70);
+      camera.lookAt(AIM.x + sx * 0.5 + overT * (cxh - AIM.x) * 0.25 + readyT * (cxh - AIM.x) * 0.35, AIM.y + follow + sy * 0.5 + overT * (cyh - AIM.y) * 0.25, AIM.z);
       camera.rotation.z += -tilt * 0.015;
       sky.position.copy(camera.position);
       computeTransform();
@@ -1094,6 +1274,83 @@
     return new T.MeshStandardMaterial({ color: color, roughness: 1, metalness: 0 });
   }
 
+  // ---------------------------------------------------------------- glow (bloom)
+
+  var QUAD_VS = 'varying vec2 vUv;\nvoid main() {\n  vUv = uv;\n  gl_Position = vec4(position.xy, 0.0, 1.0);\n}';
+  // Keeps what is bright, and more of it when it is colourful: hot steel and the sun glow, a pale sky barely does.
+  var BRIGHT_FS = 'uniform sampler2D tex;\nuniform float threshold;\nvarying vec2 vUv;\nvoid main() {\n' +
+    '  vec3 c = texture2D(tex, vUv).rgb;\n  float hi = max(c.r, max(c.g, c.b));\n  float lo = min(c.r, min(c.g, c.b));\n' +
+    '  float sat = hi > 0.0 ? (hi - lo) / hi : 0.0;\n  float w = smoothstep(threshold, threshold + 0.15, hi) * (0.1 + 0.9 * sat);\n' +
+    '  gl_FragColor = vec4(c * w, 1.0);\n}';
+  // One direction of a blur, nine samples read through five.
+  var BLUR_FS = 'uniform sampler2D tex;\nuniform vec2 dir;\nvarying vec2 vUv;\nvoid main() {\n' +
+    '  vec3 s = texture2D(tex, vUv).rgb * 0.227;\n' +
+    '  s += (texture2D(tex, vUv + dir * 1.385).rgb + texture2D(tex, vUv - dir * 1.385).rgb) * 0.316;\n' +
+    '  s += (texture2D(tex, vUv + dir * 3.231).rgb + texture2D(tex, vUv - dir * 3.231).rgb) * 0.070;\n' +
+    '  gl_FragColor = vec4(s, 1.0);\n}';
+  // The picture with the glow laid over it, less on what is already bright, so hot steel keeps its colour.
+  var COMP_FS = 'uniform sampler2D base;\nuniform sampler2D glow;\nuniform float strength;\nvarying vec2 vUv;\nvoid main() {\n' +
+    '  vec3 a = texture2D(base, vUv).rgb;\n  vec3 g = clamp(texture2D(glow, vUv).rgb * strength, 0.0, 1.0);\n' +
+    '  gl_FragColor = vec4(a + g * (1.0 - a * 0.75), 1.0);\n}';
+
+  // Draws the scene off screen, blurs its bright parts at half size and lays the blur back over it.
+  // Returns null when the renderer cannot draw off screen; the scene is then drawn plainly.
+  function createBloom(T, renderer) {
+    try {
+      if (!renderer || !renderer.capabilities || typeof renderer.setRenderTarget !== 'function' || typeof renderer.getDrawingBufferSize !== 'function') return null;
+      var gl2 = !!renderer.capabilities.isWebGL2;
+      var base = new T.WebGLRenderTarget(1, 1, { samples: gl2 ? 4 : 0 });
+      var a = new T.WebGLRenderTarget(1, 1, { depthBuffer: false });
+      var b = new T.WebGLRenderTarget(1, 1, { depthBuffer: false });
+      function pass(fs, uniforms) {
+        return new T.ShaderMaterial({ uniforms: uniforms, vertexShader: QUAD_VS, fragmentShader: fs, depthTest: false, depthWrite: false, toneMapped: false });
+      }
+      var bright = pass(BRIGHT_FS, { tex: { value: null }, threshold: { value: 0.8 } });
+      var blur = pass(BLUR_FS, { tex: { value: null }, dir: { value: new T.Vector2() } });
+      var comp = pass(COMP_FS, { base: { value: null }, glow: { value: null }, strength: { value: 0.9 } });
+      var quad = new T.Mesh(new T.PlaneGeometry(2, 2), bright);
+      quad.frustumCulled = false;
+      var quadScene = new T.Scene();
+      quadScene.add(quad);
+      var quadCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      var size = new T.Vector2(), w = 0, h = 0;
+      function draw(material, target) {
+        quad.material = material;
+        renderer.setRenderTarget(target);
+        renderer.render(quadScene, quadCam);
+      }
+      return {
+        render: function (scene, camera, strength) {
+          renderer.getDrawingBufferSize(size);
+          if (size.x !== w || size.y !== h) {
+            w = size.x;
+            h = size.y;
+            base.setSize(w, h);
+            a.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1));
+            b.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1));
+          }
+          renderer.setRenderTarget(base);
+          renderer.render(scene, camera);
+          bright.uniforms.tex.value = base.texture;
+          draw(bright, a);
+          [1, 2.4].forEach(function (k) { // two rounds, the second wider
+            blur.uniforms.tex.value = a.texture;
+            blur.uniforms.dir.value.set(k / a.width, 0);
+            draw(blur, b);
+            blur.uniforms.tex.value = b.texture;
+            blur.uniforms.dir.value.set(0, k / a.height);
+            draw(blur, a);
+          });
+          comp.uniforms.base.value = base.texture;
+          comp.uniforms.glow.value = a.texture;
+          comp.uniforms.strength.value = strength;
+          draw(comp, null);
+        }
+      };
+    } catch (e) {
+      return null;
+    }
+  }
   // ---------------------------------------------------------------- the page renderer
 
   // Wraps a WebGL canvas. Returns null when this browser cannot make a WebGL context.
@@ -1112,6 +1369,7 @@
     var size = { w: 0, h: 0 };
     var governor = createGovernor();
     var lastNow = null;
+    var bloom = createBloom(T, renderer);
 
     function fit() {
       var w = canvas.clientWidth, h = canvas.clientHeight;
@@ -1137,13 +1395,14 @@
         world.update(game, now, opts);
         renderer.toneMappingExposure = 1.1 - 0.25 * world.phase; // the evening is darker
         fit();
-        renderer.render(world.scene, world.camera);
+        if (bloom && governor.level() < 1) bloom.render(world.scene, world.camera, 0.5 + 0.5 * world.phase); // the evening glows more
+        else renderer.render(world.scene, world.camera);
       },
       transform: function () { return world ? world.transform : [1, 0, 0, 1, 0, 0]; }
     };
   }
 
-  var api = { createWorld: createWorld, createRenderer: createRenderer, createGovernor: createGovernor, MOMENTS: MOMENTS };
+  var api = { createWorld: createWorld, createRenderer: createRenderer, createGovernor: createGovernor, createBloom: createBloom, MOMENTS: MOMENTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FlappyRender3d = api;
 })(typeof window !== 'undefined' ? window : this);

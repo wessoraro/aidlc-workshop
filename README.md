@@ -8,7 +8,7 @@ Un Flappy Bird con tre modalità, giocabile nel browser da PC e da telefono.
 |---|---|
 | **Kiro** | Il fantasma Ghosty tra tubi verdi, di notte. Una vita, regole semplici. |
 | **Acciaieria** | Un uccello con l'elmetto in una fabbrica: 3 vite, stelle, tubi d'acciaio, tubi caldi e gru. |
-| **Acciaieria 3D** | Le regole di Acciaieria in 3D, con ombre, riflessi, fumo e un cielo che passa da mezzogiorno al crepuscolo col punteggio. Compare solo se il browser supporta WebGL. |
+| **Acciaieria 3D** | Le regole di Acciaieria in 3D: ombre, riflessi, bagliore su metallo incandescente e sole, scintille dai tubi caldi, piume quando l'uccello viene colpito, lingotti su un nastro trasportatore, un carroponte con la siviera, fumo, lucciole e un cielo che passa da mezzogiorno al crepuscolo col punteggio. Sui dispositivi lenti il bagliore e poi le ombre si spengono da soli. Compare solo se il browser supporta WebGL. |
 
 ## Comandi
 
