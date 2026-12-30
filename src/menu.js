@@ -106,7 +106,7 @@
     drawItems(ctx, items, deco);
   }
 
-  // deps: { Game (the game.js module), random, masks, shields, moving and powers (true to turn on shields, swinging walls and slow motion / double points), has3d, canShare, play(name) } where play is called with
+  // deps: { Game (the game.js module), random, masks, shields, moving, powers and varied (true to turn on shields, swinging walls, slow motion / double points and uneven wall spacing), has3d, canShare, play(name) } where play is called with
   // 'jump' or 'over' only while the sound is on.
   function createController(deps) {
     var Game = deps.Game;
@@ -120,12 +120,12 @@
         return Game.createGame({
           random: random, lives: c.LIVES, stars: true, looks: c.LOOKS,
           outline: deps.masks || null, frames: c.BIRD_FRAMES,
-          shields: !!deps.shields, shieldRandom: deps.shieldRandom,
+          shields: !!deps.shields, shieldRandom: deps.shieldRandom, varied: !!deps.varied, spacingRandom: deps.spacingRandom,
           moving: !!deps.moving, moveRandom: deps.moveRandom, powers: !!deps.powers, powerRandom: deps.powerRandom
         });
       }
       return Game.createGame({
-        random: random, shields: !!deps.shields, shieldRandom: deps.shieldRandom,
+        random: random, shields: !!deps.shields, shieldRandom: deps.shieldRandom, varied: !!deps.varied, spacingRandom: deps.spacingRandom,
         moving: !!deps.moving, moveRandom: deps.moveRandom, powers: !!deps.powers, powerRandom: deps.powerRandom
       });
     }

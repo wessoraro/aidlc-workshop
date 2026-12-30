@@ -544,6 +544,7 @@
       shields: true,
       moving: true,
       powers: true,
+      varied: true,
       has3d: !!r3d,
       canShare: !!(nav.share || (nav.clipboard && nav.clipboard.writeText)),
       play: function (name) { playSound(name === 'jump' ? jump : gameOver); }

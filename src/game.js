@@ -29,6 +29,7 @@
     STAR_CHANCE: 1 / 8,    // chance that a new pair of walls carries a star
     STAR_POINTS: 10,       // bonus points for one star (the one place to change it)
     STAR_SIZE: 40,         // drawn and pick-up size of a star
+    SPACING_VARIATION: 0.25, // with the varied option the distance between walls is WALL_SPACING plus or minus this share
     MOVE_FROM_SCORE: 12,   // from this score on, new walls may move up and down (moving option)
     MOVE_CHANCE: 0.4,      // share of those walls that move
     MOVE_AMP: 36,          // how far a moving gap swings from its middle position, in px
@@ -53,6 +54,7 @@
   //   stars       true to put stars in about 1 of 8 gaps
   //   shields     true to put shields in about 1 of 8 of the other gaps; a shield takes one hit and Ghosty blinks
   //   shieldRandom  number source for shields (default Math.random; it never touches the gap heights)
+  //   varied      true to space the walls unevenly (spacingRandom: its number source); close walls differ less in height
   //   moving      true to let some walls swing up and down after MOVE_FROM_SCORE points (moveRandom: its number source)
   //   powers      true to put slow motion and double points in some gaps (powerRandom: its number source)
   //   looks       list of wall look names to choose from, equal chance
@@ -104,20 +106,24 @@
       return Math.min(c.START_SPEED + c.SPEED_PER_POINT * score, c.MAX_SPEED);
     }
 
-    function nextGapY(prev) {
+    // maxShift: how far the new gap may be from the one before (less when the walls are close together)
+    function nextGapY(prev, maxShift) {
       var lo = minGapY, hi = maxGapY;
       if (prev !== undefined) {
-        lo = Math.max(lo, prev - c.MAX_GAP_SHIFT);
-        hi = Math.min(hi, prev + c.MAX_GAP_SHIFT);
+        lo = Math.max(lo, prev - maxShift);
+        hi = Math.min(hi, prev + maxShift);
       }
       return lo + random() * (hi - lo);
     }
 
     function addWall() {
       var last = game.walls[game.walls.length - 1];
+      var spacing = c.WALL_SPACING;
+      if (last && options.varied) spacing = c.WALL_SPACING * (1 + ((options.spacingRandom || Math.random)() * 2 - 1) * c.SPACING_VARIATION);
+      var maxShift = c.MAX_GAP_SHIFT * Math.min(1, spacing / c.WALL_SPACING);
       var wall = {
-        x: last ? last.x + c.WALL_SPACING : c.FIRST_WALL_X,
-        gapY: nextGapY(last ? (last.baseGapY !== undefined ? last.baseGapY : last.gapY) : undefined), // top of the gap
+        x: last ? last.x + spacing : c.FIRST_WALL_X,
+        gapY: nextGapY(last ? (last.baseGapY !== undefined ? last.baseGapY : last.gapY) : undefined, maxShift), // top of the gap
         gapSize: c.GAP_SIZE,
         passed: false
       };
@@ -393,7 +399,8 @@
       }
 
       while (game.walls.length && game.walls[0].x + c.WALL_WIDTH < 0) game.walls.shift();
-      while (game.walls[game.walls.length - 1].x < c.WIDTH + c.WALL_SPACING) addWall();
+      var lookahead = options.varied ? c.WALL_SPACING * (1 + c.SPACING_VARIATION) : c.WALL_SPACING;
+      while (game.walls[game.walls.length - 1].x < c.WIDTH + lookahead) addWall();
 
       for (i = 0; i < game.walls.length; i++) {
         var w = game.walls[i];
