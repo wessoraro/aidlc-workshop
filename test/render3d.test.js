@@ -295,3 +295,112 @@ test('3D16 the quality governor lowers the level only when frames stay slow', ()
   for (let i = 0; i < 89; i++) brief.feed(60);
   assert.strictEqual(brief.level(), 0, 'it waits for a whole window of frames');
 });
+
+// Runs a round for a while, keeping Ghosty in the first gap, and updates the world each frame.
+function fly(world, game, frames, start) {
+  for (let i = 0; i < frames; i++) {
+    game.ghost.y = game.walls.find((w) => w.x + C.WALL_WIDTH >= game.ghost.x - game.ghost.w).gapY + 70;
+    game.ghost.vy = -100;
+    game.update(DT, (start || 0) + i * 16);
+    world.update(game, (start || 0) + i * 16, {});
+  }
+}
+
+test('3D17 the bird leaves a trail that fades, drifts back with the world, and only while playing', () => {
+  const world = R3D.createWorld(THREE, C);
+  const idle = newGame();
+  world.update(idle, 0, {});
+  world.update(idle, 500, {});
+  assert.strictEqual(world.parts.trail.filter((t) => t.sprite.visible).length, 0, 'none before the start');
+  const game = newGame();
+  game.press(0);
+  fly(world, game, 40, 1000);
+  const lit = world.parts.trail.filter((t) => t.sprite.visible);
+  assert.ok(lit.length >= 8, 'a trail of lights');
+  assert.ok(lit.every((t) => t.sprite.material.opacity > 0 && t.sprite.material.opacity <= 0.5));
+  const behind = lit.filter((t) => t.sprite.position.x < world.hero.group.position.x);
+  assert.ok(behind.length >= lit.length - 1, 'they stay behind the bird');
+  game.state = 'over';
+  for (let i = 0; i < 80; i++) world.update(game, 2000 + i * 16, {});
+  assert.strictEqual(world.parts.trail.filter((t) => t.sprite.visible).length, 0, 'it fades when the round is over');
+});
+
+test('3D18 fireflies and the shooting star come out at dusk, the flock of birds by day', () => {
+  const world = R3D.createWorld(THREE, C);
+  const game = newGame();
+  play(game, 5);
+  for (let i = 0; i < 20; i++) world.update(game, i * 16, {});
+  assert.strictEqual(world.parts.fireflies.visible, false, 'no fireflies at noon');
+  assert.strictEqual(world.parts.shooting.visible, false);
+  assert.strictEqual(world.parts.flock.visible, true, 'birds by day');
+  game.score = 60;
+  let sawStar = false;
+  for (let i = 0; i < 700; i++) {
+    world.update(game, 400 + i * 16, {});
+    if (world.parts.shooting.visible) sawStar = true;
+  }
+  assert.strictEqual(world.parts.fireflies.visible, true, 'fireflies at dusk');
+  assert.ok(world.parts.fireflies.material.opacity > 0.4);
+  assert.strictEqual(world.parts.flock.visible, false, 'the birds are gone at dusk');
+  assert.ok(sawStar, 'a shooting star crossed the sky');
+});
+
+test('3D19 hot pipes steam from the collar, steel pipes and cranes do not', () => {
+  const world = R3D.createWorld(THREE, C);
+  const counts = {};
+  for (const look of C.LOOKS) {
+    const game = newGame({ looks: [look] });
+    play(game, 3);
+    world.update(game, 0, {});
+    counts[look] = world.walls.get(game.walls[0]).steam.length;
+    game.reset();
+    world.update(game, 16, {});
+  }
+  assert.strictEqual(counts.hot, 3);
+  assert.strictEqual(counts.steel, 0);
+  assert.strictEqual(counts.crane, 0);
+  const game = newGame({ looks: ['hot'] });
+  play(game, 3);
+  world.update(game, 1234, {});
+  const entry = world.walls.get(game.walls[0]);
+  assert.ok(entry.steam.every((s) => s.sprite.material.opacity >= 0 && s.sprite.material.opacity <= 0.4));
+  assert.ok(entry.steam.some((s) => s.sprite.material.opacity > 0), 'some steam is showing');
+  world.update(game, 1234 + 600, {});
+  assert.ok(entry.steam[0].sprite.position.y !== entry.steamY + 6, 'the steam moves');
+});
+
+test('3D20 the camera starts wide, closes in when the round runs, widens with speed and kicks on a star', () => {
+  const world = R3D.createWorld(THREE, C);
+  const game = newGame({ stars: true, pickRandom: () => 0 });
+  world.update(game, 0, {});
+  for (let i = 1; i < 200; i++) world.update(game, i * 16, {});
+  const readyZ = world.camera.position.z;
+  game.press(0);
+  const startFov = world.camera.fov;
+  for (let i = 200; i < 500; i++) { game.state = 'playing'; world.update(game, i * 16, {}); }
+  assert.ok(world.camera.position.z < readyZ - 50, 'it closes in once the round runs');
+  const slowFov = world.camera.fov;
+  game.speed = C.MAX_SPEED;
+  for (let i = 500; i < 560; i++) world.update(game, i * 16, {});
+  assert.ok(world.camera.fov > slowFov + 2, 'a wider view at top speed');
+  const before = world.camera.fov;
+  game.starsTaken += 1;
+  world.update(game, 560 * 16, {});
+  assert.ok(world.camera.fov < before - 1, 'a little zoom for a star');
+  assert.ok(startFov > 40);
+});
+
+test('3D21 the lens flare shows only when the sun is in view, and fades as the day goes', () => {
+  const world = R3D.createWorld(THREE, C);
+  const game = newGame();
+  play(game, 5);
+  for (let i = 0; i < 10; i++) world.update(game, i * 16, {});
+  const noon = world.parts.flares.map((f) => f.sprite.material.opacity);
+  assert.ok(world.parts.flares.length >= 3);
+  noon.forEach((o) => assert.ok(o >= 0 && o <= 0.6));
+  game.score = 60;
+  for (let i = 10; i < 500; i++) world.update(game, i * 16, {});
+  const dusk = world.parts.flares.map((f) => f.sprite.material.opacity);
+  assert.ok(dusk.reduce((a, b) => a + b, 0) <= noon.reduce((a, b) => a + b, 0) + 1e-9, 'weaker at dusk');
+  assert.ok(world.parts.rays.material.opacity <= 0.2 + 1e-9);
+});

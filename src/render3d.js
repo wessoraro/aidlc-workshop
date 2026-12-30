@@ -91,9 +91,9 @@
   var MOMENTS = [
     { top: 0x1f6fd0, mid: 0x5fb4f0, bottom: 0xc4e6fa, fog: 0xb6dcf2, sun: 0xfff3d0, sunI: 1.9, hemiSky: 0xcfe8ff, hemiGround: 0x6a5a3a, hemiI: 0.6,
       cloud: 0xffffff, hillFar: 0x7f9fc8, hillNear: 0x5f9a50, glow: 0xfff3b0, window: 0x203040, windowI: 0 },
-    { top: 0x2a3a8a, mid: 0xe8704a, bottom: 0xffc27a, fog: 0xe8a070, sun: 0xffa860, sunI: 1.6, hemiSky: 0xffc9a0, hemiGround: 0x55402e, hemiI: 0.65,
+    { top: 0x2a3a8a, mid: 0xe8704a, bottom: 0xffc27a, fog: 0xe8a070, sun: 0xffa860, sunI: 1.4, hemiSky: 0xffc9a0, hemiGround: 0x55402e, hemiI: 0.55,
       cloud: 0xffc3a0, hillFar: 0xa57d8c, hillNear: 0x8c7a5a, glow: 0xffb070, window: 0xffa040, windowI: 0.5 },
-    { top: 0x0a0c2e, mid: 0x4a2f72, bottom: 0xd4707a, fog: 0x5a3a70, sun: 0x9aa8ff, sunI: 1.05, hemiSky: 0x8a8ad0, hemiGround: 0x2a2238, hemiI: 0.6,
+    { top: 0x0a0c2e, mid: 0x4a2f72, bottom: 0xd4707a, fog: 0x5a3a70, sun: 0x8f9cff, sunI: 0.6, hemiSky: 0x7a7ac8, hemiGround: 0x1c1a2c, hemiI: 0.4,
       cloud: 0x9a7aa8, hillFar: 0x3d3c6c, hillNear: 0x2c3252, glow: 0xc8d0ff, window: 0xffb050, windowI: 1.0 }
   ];
 
@@ -605,6 +605,137 @@
       streaks.push({ mesh: streak, k: 2.4 + (sk % 4) * 0.5, base: sk * 131 });
     }
 
+    // ---- extras: sun rays and flare, flowers, a flock of birds, fireflies, a shooting star, the bird's trail
+    var curDist = 0;
+    var raysTex = makeTexture(T, 256, 256, function (g, w, h) {
+      g.translate(w / 2, h / 2);
+      for (var i = 0; i < 18; i++) {
+        g.rotate(Math.PI * 2 / 18);
+        var gr = g.createLinearGradient(0, 0, w / 2, 0);
+        gr.addColorStop(0, 'rgba(255,255,255,0.55)');
+        gr.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = gr;
+        g.beginPath();
+        g.moveTo(0, 0);
+        g.lineTo(w / 2, -4 - (i % 3) * 3);
+        g.lineTo(w / 2, 4 + (i % 3) * 3);
+        g.closePath();
+        g.fill();
+      }
+    });
+    var sunRays = new T.Sprite(new T.SpriteMaterial({ map: raysTex, color: 0xfff3b0, transparent: true, opacity: 0.2, depthWrite: false, blending: T.AdditiveBlending, fog: false, toneMapped: false }));
+    sunRays.scale.set(1400, 1400, 1);
+    scene.add(sunRays);
+    animators.push(function (now, ph) {
+      sunRays.position.copy(sunDisc.position);
+      sunRays.position.z -= 5;
+      sunRays.material.rotation = now / 12000;
+      sunRays.material.opacity = 0.2 * (1 - ph.p * 0.5);
+      sunRays.material.color.copy(sunDisc.material.color);
+    });
+    // lens flare: soft discs along the line from the sun through the middle of the picture
+    var FLARE_SPEC = [{ t: 0.6, s: 70, c: 0xffd9a0, o: 0.5 }, { t: 0.25, s: 150, c: 0xa0d0ff, o: 0.25 }, { t: -0.3, s: 55, c: 0xffa0c8, o: 0.35 }, { t: -0.7, s: 110, c: 0xfff0b0, o: 0.22 }];
+    var flares = FLARE_SPEC.map(function (f) {
+      var s = new T.Sprite(new T.SpriteMaterial({ map: glowTex, color: f.c, transparent: true, opacity: 0, depthTest: false, depthWrite: false, blending: T.AdditiveBlending, fog: false, toneMapped: false }));
+      s.scale.set(f.s, f.s, 1);
+      s.renderOrder = 20;
+      s.visible = false;
+      scene.add(s);
+      return { sprite: s, spec: f };
+    });
+
+    // flowers in front of the pipes, locked to the ground
+    var stemMat = new T.MeshStandardMaterial({ color: 0x3f8f2a, roughness: 0.9 });
+    var bloomMats = [0xff7aa8, 0xffd84a, 0xffffff, 0xc79bff, 0xff9a4a].map(function (c) { return new T.MeshStandardMaterial({ color: c, roughness: 0.6, emissive: c, emissiveIntensity: 0.12 }); });
+    for (var fl = 0; fl < 26; fl++) {
+      var flower = new T.Group();
+      addTo(flower, new T.Mesh(new T.CylinderGeometry(0.8, 0.8, 10, 5), stemMat), 0, 5, 0);
+      addTo(flower, new T.Mesh(new T.SphereGeometry(3.4, 8, 6), bloomMats[fl % 5]), 0, 11, 0);
+      flower.position.set(0, G, 52 + (fl % 4) * 18);
+      addParallax(flower, (function (fi) { return function (dist) { return wrap(fi * 47 - dist, 1250) - 120; }; })(fl));
+    }
+
+    // a flock of small birds far away, by day
+    var flock = new T.Group();
+    var flockBirds = [];
+    var flockMat = new T.MeshBasicMaterial({ color: 0x2a3140 });
+    for (var fb = 0; fb < 7; fb++) {
+      var fbird = new T.Group();
+      var lp = new T.Group(), rp = new T.Group();
+      addTo(lp, new T.Mesh(new T.BoxGeometry(12, 1.8, 2), flockMat), -6, 0, 0);
+      addTo(rp, new T.Mesh(new T.BoxGeometry(12, 1.8, 2), flockMat), 6, 0, 0);
+      fbird.add(lp);
+      fbird.add(rp);
+      var rank = Math.ceil(fb / 2);
+      fbird.position.set((fb % 2 ? 1 : -1) * rank * 26, -rank * 9, 0);
+      flock.add(fbird);
+      flockBirds.push({ l: lp, r: rp });
+    }
+    flock.position.z = -760;
+    scene.add(flock);
+    animators.push(function (now, ph) {
+      flock.visible = ph.p < 0.7;
+      flock.position.x = wrap(900 - now * 0.03 - curDist * 0.04, 1500) - 350;
+      flock.position.y = 470 + Math.sin(now / 3200) * 22;
+      flockBirds.forEach(function (b, i) {
+        var a = 0.25 + Math.sin(now / 140 + i * 0.8) * 0.55;
+        b.l.rotation.z = -a;
+        b.r.rotation.z = a;
+      });
+    });
+
+    // fireflies over the grass, as the evening comes
+    var FF = 44;
+    var ffBase = [];
+    var ffPos = new Float32Array(FF * 3);
+    for (var ff = 0; ff < FF; ff++) ffBase.push({ x: rnd() * 560, y: G + 12 + rnd() * 150, z: -90 + rnd() * 170 });
+    var ffGeo = new T.BufferGeometry();
+    ffGeo.setAttribute('position', new T.BufferAttribute(ffPos, 3));
+    var ffMat = new T.PointsMaterial({ color: 0xd8ff7a, size: 16, map: glowTex, transparent: true, opacity: 0, depthWrite: false, blending: T.AdditiveBlending, fog: false });
+    var fireflies = new T.Points(ffGeo, ffMat);
+    fireflies.frustumCulled = false;
+    fireflies.visible = false;
+    scene.add(fireflies);
+    animators.push(function (now, ph) {
+      for (var i = 0; i < FF; i++) {
+        var b = ffBase[i];
+        ffPos[i * 3] = wrap(b.x - curDist * 0.6 + Math.sin(now / 1100 + i) * 14, 560) - 40;
+        ffPos[i * 3 + 1] = b.y + Math.sin(now / 700 + i * 1.7) * 9;
+        ffPos[i * 3 + 2] = b.z + Math.cos(now / 1300 + i) * 10;
+      }
+      ffGeo.attributes.position.needsUpdate = true;
+      ffMat.opacity = clamp((ph.p - 0.45) * 2.2, 0, 1) * (0.75 + 0.25 * Math.sin(now / 260));
+      fireflies.visible = ffMat.opacity > 0.01;
+    });
+
+    // a shooting star now and then, at dusk
+    var shoot = new T.Mesh(new T.PlaneGeometry(160, 2.2), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: T.AdditiveBlending, fog: false, toneMapped: false }));
+    shoot.rotation.z = 0.44;
+    shoot.visible = false;
+    scene.add(shoot);
+    animators.push(function (now, ph) {
+      var cyc = wrap(now / 1000, 7);
+      var show = ph.p > 0.75 && cyc < 0.9;
+      shoot.visible = show;
+      if (show) {
+        var t = cyc / 0.9;
+        shoot.position.set(800 - t * 900, 900 - t * 420, -1400);
+        shoot.material.opacity = Math.sin(t * Math.PI) * 0.9;
+      }
+    });
+
+    // the trail of the bird: soft lights that stay behind as it flies
+    var trail = [];
+    for (var tr = 0; tr < 28; tr++) {
+      var tsp = new T.Sprite(new T.SpriteMaterial({ map: glowTex, color: 0xffe9a8, transparent: true, opacity: 0, depthWrite: false, blending: T.AdditiveBlending }));
+      tsp.visible = false;
+      scene.add(tsp);
+      trail.push({ sprite: tsp, life: 0, max: 0.65, vx: 0 });
+    }
+    var trailT = 0, trailIdx = 0;
+    var trailDay = new T.Color(0xffe9a8), trailDusk = new T.Color(0xb9a8ff);
+    var parts = { trail: trail, fireflies: fireflies, flock: flock, flares: flares, shooting: shoot, rays: sunRays };
+
     // ---- the bird and its light
     var hero = buildBird(T, env);
     scene.add(hero.group);
@@ -702,8 +833,17 @@
       if (wall.star) { pickups.star = buildStar(T, env, glowTex); pickupsRoot.add(pickups.star); }
       if (wall.shield) { pickups.shield = buildShieldItem(T, glowTex); pickupsRoot.add(pickups.shield); }
       if (wall.power) { pickups.power = buildPowerItem(T, glowTex, wall.power.kind); pickupsRoot.add(pickups.power); }
+      var steam = [];
+      if (look === 'hot') { // steam rises from the collar of the lower pipe
+        for (var sk = 0; sk < 3; sk++) {
+          var sp = new T.Sprite(new T.SpriteMaterial({ map: smokeTex, color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
+          sp.position.set(0, gapBottom + 10, 8);
+          g.add(sp);
+          steam.push({ sprite: sp, phase: sk / 3 });
+        }
+      }
       scene.add(g);
-      return { group: g, pickups: pickups, builtGap: wall.gapY };
+      return { group: g, pickups: pickups, builtGap: wall.gapY, steam: steam, steamY: gapBottom };
     }
 
     function removeWall(entry) {
@@ -714,7 +854,7 @@
       });
     }
 
-    var world = { scene: scene, camera: camera, hero: hero, walls: walls, transform: [1, 0, 0, 1, 0, 0], phase: 0 };
+    var world = { scene: scene, camera: camera, hero: hero, walls: walls, parts: parts, transform: [1, 0, 0, 1, 0, 0], phase: 0 };
 
     // Where the play plane z = 0 lands on the 480 x 640 picture, as a canvas transform [a, b, c, d, e, f]:
     // lets 2D effects drawn in game pixels sit on the 3D scene.
@@ -757,7 +897,7 @@
       if (sunGlow) sunGlow.position.set(400 + p * 40, 560 - p * 380, -1510);
     }
 
-    var lastNow = 0, kick = 0, overT = 0, deadAngle = 0, blinkAt = 2500;
+    var lastNow = 0, kick = 0, overT = 0, deadAngle = 0, blinkAt = 2500, readyT = 0, starKick = 0, lastStars = 0;
     var ph = { p: 0 };
 
     // game may be null (nothing is running). opts: { shake: { x, y } }
@@ -766,6 +906,7 @@
       var dt = clamp((now - lastNow) / 1000, 0, 0.1);
       lastNow = now;
       var dist = game ? game.distance : now * 0.07;
+      curDist = dist;
       var gh = game && game.ghost;
       var state = game ? game.state : 'ready';
       var i;
@@ -788,6 +929,12 @@
           var cx = wall.x + WW / 2;
           entry.group.position.x = cx;
           entry.group.position.y = entry.builtGap - wall.gapY; // a swinging wall: the whole thing slides
+          entry.steam.forEach(function (s) {
+            var u = wrap(now / 1700 + s.phase, 1);
+            s.sprite.position.y = entry.steamY + 6 + u * 55;
+            s.sprite.scale.setScalar(16 + u * 34);
+            s.sprite.material.opacity = (1 - u) * Math.min(u * 6, 1) * 0.4;
+          });
           var py = H - (wall.gapY + wall.gapSize / 2);
           if (entry.pickups.star) {
             var st = entry.pickups.star;
@@ -840,7 +987,7 @@
       var s = Math.min(w / hero.width, h / hero.height);
       var vy = gh ? gh.vy : 0;
       var squash = state === 'playing' ? clamp(-vy / 2200, -0.1, 0.12) : 0; // stretches when rising
-      var big = 1.12; // drawn a little bigger than the hit area, so the bird reads well from the camera
+      var big = 1.2; // drawn a little bigger than the hit area, so the bird reads well from the camera
       hero.group.scale.set(s * big * (1 - squash * 0.6), s * big * (1 + squash), s * big);
       hero.group.position.set(cxh, cyh, 0);
       var tilt = state === 'ready' ? 0 : -clamp(vy / 900, -0.4, 0.7);
@@ -861,6 +1008,29 @@
       hero.eyes.forEach(function (e) { e.scale.y = blink; });
       if (heroGlow) heroGlow.position.set(cxh, cyh, 0);
       heroLight.position.set(cxh + 20, cyh + 30, 90);
+      // the trail: a new light behind the bird now and then, each drifting back with the world and fading
+      trailT += dt;
+      if (state === 'playing' && trailT > 0.035) {
+        trailT = 0;
+        var tr = trail[trailIdx++ % trail.length];
+        tr.life = tr.max;
+        tr.vx = -(game ? game.speed : 150);
+        tr.sprite.position.set(cxh - 20, cyh - 2, -2);
+      }
+      for (i = 0; i < trail.length; i++) {
+        var tp = trail[i];
+        if (tp.life > 0) {
+          tp.life -= dt;
+          var tk = Math.max(0, tp.life / tp.max);
+          tp.sprite.visible = tk > 0;
+          tp.sprite.position.x += tp.vx * dt;
+          tp.sprite.scale.setScalar(8 + 24 * tk);
+          tp.sprite.material.opacity = 0.5 * tk;
+          tp.sprite.material.color.copy(trailDay).lerp(trailDusk, ph.p);
+        } else {
+          tp.sprite.visible = false;
+        }
+      }
       var hasShield = !!(game && game.shield);
       aura.visible = hasShield;
       if (hasShield) {
@@ -875,13 +1045,31 @@
       overT += ((state === 'over' ? 1 : 0) - overT) * Math.min(1, dt * 1.6);
       var follow = clamp((cyh - AIM.y) * 0.1, -30, 30);
       var sx = opts && opts.shake ? opts.shake.x : 0, sy = opts && opts.shake ? opts.shake.y : 0;
-      camera.fov = 40 + kick * 1.6 - overT * 3;
+      var starsNow = game ? game.starsTaken : 0;
+      if (starsNow > lastStars) starKick = 1;
+      lastStars = starsNow;
+      starKick *= Math.exp(-dt * 5);
+      readyT += ((state === 'ready' ? 1 : 0) - readyT) * Math.min(1, dt * 2.2);
+      camera.fov = 40 + kick * 1.6 + speedK * 4.5 + readyT * 4 - starKick * 2 - overT * 3;
       camera.updateProjectionMatrix();
-      camera.position.set(CAM.x + Math.sin(now / 2300) * 6 + sx - overT * 25, CAM.y + Math.sin(now / 1900) * 3 + follow * 0.6 + sy - overT * 10, CAM.z - overT * 70);
+      camera.position.set(CAM.x + Math.sin(now / 2300) * 6 + sx - overT * 25, CAM.y + Math.sin(now / 1900) * 3 + follow * 0.6 + sy - overT * 10, CAM.z + readyT * 110 - overT * 70);
       camera.lookAt(AIM.x + sx * 0.5 + overT * (cxh - AIM.x) * 0.25, AIM.y + follow + sy * 0.5 + overT * (cyh - AIM.y) * 0.25, AIM.z);
       camera.rotation.z += -tilt * 0.015;
       sky.position.copy(camera.position);
       computeTransform();
+      // flare: discs on the line from the sun through the middle of the picture, when the sun is in view
+      var dir = new T.Vector3();
+      camera.getWorldDirection(dir);
+      var mid = camera.position.clone().add(dir.clone().multiplyScalar(900));
+      var toSun = sunDisc.position.clone().sub(camera.position).normalize();
+      var sunPt = camera.position.clone().add(toSun.multiplyScalar(900));
+      var ndc = sunPt.clone().project(camera);
+      var strength = clamp(1 - Math.hypot(ndc.x, ndc.y) / 1.6, 0, 1) * (ndc.z < 1 ? 1 : 0) * (1 - ph.p * 0.6);
+      flares.forEach(function (f) {
+        f.sprite.visible = strength > 0.02;
+        f.sprite.position.copy(mid).add(sunPt.clone().sub(mid).multiplyScalar(f.spec.t));
+        f.sprite.material.opacity = f.spec.o * strength;
+      });
     };
 
     // level 0: everything; 1: lower resolution; 2: and no shadows (set by the renderer's governor)
@@ -943,6 +1131,7 @@
           world.setQuality(lvl);
         }
         world.update(game, now, opts);
+        renderer.toneMappingExposure = 1.1 - 0.25 * world.phase; // the evening is darker
         fit();
         renderer.render(world.scene, world.camera);
       },

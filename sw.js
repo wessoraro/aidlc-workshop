@@ -1,7 +1,7 @@
 /* Makes the game installable and playable without a network. Bump CACHE when files change shape. */
 'use strict';
 
-var CACHE = 'flappy-kiro-v1';
+var CACHE = 'flappy-kiro-v2';
 
 // Everything the game needs, so a second visit works offline.
 var FILES = [
