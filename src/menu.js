@@ -27,11 +27,16 @@
     });
   }
 
-  // view: '3d' or '2d' adds a third entry that switches the picture; null or missing leaves it out (no 3D on this device).
-  function startItems(view) {
+  // The two flat versions, and a third in 3D (Acciaieria only) when this device can show 3D.
+  function startItems(has3d) {
     var entries = [{ id: 'kiro', label: 'Kiro' }, { id: 'acciaieria', label: 'Acciaieria' }];
-    if (view) entries.push({ id: 'view', label: view === '3d' ? 'View: 3D' : 'View: 2D' });
+    if (has3d) entries.push({ id: 'acciaieria3d', label: 'Acciaieria 3D' });
     return build(entries, LAYOUT.START_Y);
+  }
+
+  // The 3D version plays by the rules of the flat Acciaieria: lives, stars, wall looks and the bird outline.
+  function isAcciaieria(version) {
+    return version === 'acciaieria' || version === 'acciaieria3d';
   }
 
   // The same menu in a round and on the game over screen; Resume only while a round can go on.
@@ -80,7 +85,7 @@
     ctx.textAlign = 'center';
     ctx.font = 'bold 24px sans-serif';
     ctx.fillText('Choose a version', c.WIDTH / 2, LAYOUT.START_Y - 24);
-    drawItems(ctx, startItems(deco && deco.view), deco);
+    drawItems(ctx, startItems(deco && deco.has3d), deco);
   }
 
   function drawGameMenu(ctx, items, over, deco) {
@@ -95,18 +100,17 @@
     drawItems(ctx, items, deco);
   }
 
-  // deps: { Game (the game.js module), random, masks, shields (true to put shields in the walls), has3d, view, play(name) } where play is called with
+  // deps: { Game (the game.js module), random, masks, shields (true to put shields in the walls), has3d, play(name) } where play is called with
   // 'jump' or 'over' only while the sound is on.
   function createController(deps) {
     var Game = deps.Game;
     var c = Game.CONFIG;
     var ctl = { screen: 'start', version: null, game: null, menuOpen: false, sound: true };
-    // The picture: '3d' or '2d' when this device can show 3D (deps.has3d), otherwise null and no choice is shown.
-    ctl.view = deps.has3d ? (deps.view === '2d' ? '2d' : '3d') : null;
+    var has3d = !!deps.has3d; // the 3D version is offered only where this device can draw it
 
     function newGame(version) {
       var random = deps.random || Math.random;
-      if (version === 'acciaieria') {
+      if (isAcciaieria(version)) {
         return Game.createGame({
           random: random, lives: c.LIVES, stars: true, looks: c.LOOKS,
           outline: deps.masks || null, frames: c.BIRD_FRAMES,
@@ -125,7 +129,7 @@
     };
 
     ctl.items = function () {
-      if (ctl.screen === 'start') return startItems(ctl.view);
+      if (ctl.screen === 'start') return startItems(has3d);
       return gameItems(ctl.game.state === 'over', ctl.sound);
     };
 
@@ -133,9 +137,7 @@
       if (ctl.screen === 'game' && !ctl.menuVisible()) return null;
       var id = hit(ctl.items(), x, y);
       if (!id) return null;
-      if (ctl.screen === 'start' && id === 'view') {
-        ctl.view = ctl.view === '3d' ? '2d' : '3d';
-      } else if (ctl.screen === 'start') {
+      if (ctl.screen === 'start') {
         ctl.version = id;
         ctl.game = newGame(id);
         ctl.screen = 'game';

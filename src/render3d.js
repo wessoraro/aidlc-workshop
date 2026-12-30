@@ -1,5 +1,5 @@
-/* Flappy Kiro in 3D. Builds a Three.js scene from the game state: it only looks at the game, it never changes it.
-   The game rules stay in game.js; a 3D picture is the same round seen with depth.
+/* Acciaieria in 3D. Builds a Three.js scene from the game state: it only looks at the game, it never changes it.
+   The rules stay in game.js; the 3D picture is the same round seen with depth, light and shadow.
    World units are the game's pixels: x grows to the right, y grows UP (game y is flipped), the play area is the plane z = 0.
    Without a document (Node tests) textures are skipped and plain colours are used, so the scene can still be checked. */
 (function (root) {
@@ -7,6 +7,7 @@
 
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
   function wrap(v, period) { return ((v % period) + period) % period; }
+  function smooth(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
 
   // Draws on a small canvas and makes a texture of it; null when there is no document or no 2D canvas.
   function makeTexture(T, w, h, draw) {
@@ -20,39 +21,51 @@
     return new T.CanvasTexture(c);
   }
 
-  function gradientTexture(T, stops) {
-    return makeTexture(T, 4, 256, function (g, w, h) {
-      var gr = g.createLinearGradient(0, 0, 0, h);
+  function radialTexture(T, stops) {
+    return makeTexture(T, 64, 64, function (g, w, h) {
+      var gr = g.createRadialGradient(w / 2, h / 2, 1, w / 2, h / 2, w / 2);
       stops.forEach(function (s) { gr.addColorStop(s[0], s[1]); });
       g.fillStyle = gr;
       g.fillRect(0, 0, w, h);
     });
   }
 
-  function glowTexture(T) {
-    return makeTexture(T, 64, 64, function (g, w, h) {
-      var gr = g.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w / 2);
-      gr.addColorStop(0, 'rgba(255,255,255,1)');
-      gr.addColorStop(0.35, 'rgba(255,255,255,0.35)');
-      gr.addColorStop(1, 'rgba(255,255,255,0)');
+  // A cube of six small pictures of a bright sky and a green ground: steel and helmets reflect it.
+  function envCube(T) {
+    if (typeof document === 'undefined') return null;
+    var faces = [];
+    function face(top, bottom) {
+      var c = document.createElement('canvas');
+      c.width = c.height = 64;
+      var g = c.getContext('2d');
+      var gr = g.createLinearGradient(0, 0, 0, 64);
+      gr.addColorStop(0, top);
+      gr.addColorStop(0.5, bottom);
+      gr.addColorStop(0.52, '#5d7a45');
+      gr.addColorStop(1, '#3b4a2b');
       g.fillStyle = gr;
-      g.fillRect(0, 0, w, h);
-    });
-  }
-
-  function glowSprite(T, tex, color, size, opacity) {
-    if (!tex) return null;
-    var s = new T.Sprite(new T.SpriteMaterial({
-      map: tex, color: color, transparent: true, opacity: opacity, depthWrite: false, blending: T.AdditiveBlending
-    }));
-    s.scale.set(size, size, 1);
-    return s;
-  }
-
-  function phong(T, color, extra) {
-    var o = { color: color, shininess: 40 };
-    if (extra) for (var k in extra) o[k] = extra[k];
-    return new T.MeshPhongMaterial(o);
+      g.fillRect(0, 0, 64, 64);
+      // a bright sun patch so metal gets a highlight
+      var sun = g.createRadialGradient(40, 18, 1, 40, 18, 16);
+      sun.addColorStop(0, 'rgba(255,250,225,0.95)');
+      sun.addColorStop(1, 'rgba(255,250,225,0)');
+      g.fillStyle = sun;
+      g.fillRect(0, 0, 64, 64);
+      return c;
+    }
+    function flat(color) {
+      var c = document.createElement('canvas');
+      c.width = c.height = 64;
+      var g = c.getContext('2d');
+      g.fillStyle = color;
+      g.fillRect(0, 0, 64, 64);
+      return c;
+    }
+    // order of a cube: +x, -x, +y, -y, +z, -z
+    faces = [face('#6fb2ea', '#d6ecf9'), face('#6fb2ea', '#d6ecf9'), flat('#9fd0f2'), flat('#46603a'), face('#6fb2ea', '#d6ecf9'), face('#6fb2ea', '#d6ecf9')];
+    var cube = new T.CubeTexture(faces);
+    cube.needsUpdate = true;
+    return cube;
   }
 
   function addTo(group, mesh, x, y, z) {
@@ -61,73 +74,141 @@
     return mesh;
   }
 
+  function shadow(obj, cast, receive) {
+    obj.traverse(function (o) {
+      if (o.isMesh) { o.castShadow = !!cast; o.receiveShadow = !!receive; }
+    });
+    return obj;
+  }
+
   function disposeTree(obj) {
     obj.traverse(function (o) { if (o.geometry && o.geometry.dispose) o.geometry.dispose(); });
   }
 
-  // ---------------------------------------------------------------- characters
+  // ---------------------------------------------------------------- look: sky, light and colours through the round
 
-  // The Kiro ghost, about 34 units tall, looking to the right.
-  function buildGhost(T) {
-    var group = new T.Group();
-    var body = phong(T, 0xffffff, { emissive: 0x2a2a44, shininess: 60 });
-    var dark = new T.MeshPhongMaterial({ color: 0x15151f });
-    var head = new T.Mesh(new T.SphereGeometry(17, 24, 16), body);
-    head.scale.set(1, 1.05, 1);
-    addTo(group, head, 0, 3, 0);
-    addTo(group, new T.Mesh(new T.CylinderGeometry(17, 17, 14, 24), body), 0, -6, 0);
-    var tails = [];
-    [-10, 0, 10].forEach(function (x) {
-      var t = new T.Mesh(new T.ConeGeometry(6.5, 12, 12), body);
-      t.rotation.z = Math.PI; // point down
-      addTo(group, t, x, -17, 0);
-      tails.push(t);
-    });
-    addTo(group, new T.Mesh(new T.SphereGeometry(2.6, 10, 8), dark), 7, 7, 14.5);
-    addTo(group, new T.Mesh(new T.SphereGeometry(2.6, 10, 8), dark), 14, 7, 10);
-    return { group: group, height: 34, width: 34, tails: tails, wings: [] };
+  // The day goes by as the score grows: noon, sunset, dusk. Each row is one moment.
+  var MOMENTS = [
+    { top: 0x1f6fd0, mid: 0x5fb4f0, bottom: 0xc4e6fa, fog: 0xb6dcf2, sun: 0xfff3d0, sunI: 1.9, hemiSky: 0xcfe8ff, hemiGround: 0x6a5a3a, hemiI: 0.6,
+      cloud: 0xffffff, hillFar: 0x7f9fc8, hillNear: 0x5f9a50, glow: 0xfff3b0, window: 0x203040, windowI: 0 },
+    { top: 0x2a3a8a, mid: 0xe8704a, bottom: 0xffc27a, fog: 0xe8a070, sun: 0xffa860, sunI: 1.6, hemiSky: 0xffc9a0, hemiGround: 0x55402e, hemiI: 0.65,
+      cloud: 0xffc3a0, hillFar: 0xa57d8c, hillNear: 0x8c7a5a, glow: 0xffb070, window: 0xffa040, windowI: 0.5 },
+    { top: 0x0a0c2e, mid: 0x4a2f72, bottom: 0xd4707a, fog: 0x5a3a70, sun: 0x9aa8ff, sunI: 1.05, hemiSky: 0x8a8ad0, hemiGround: 0x2a2238, hemiI: 0.6,
+      cloud: 0x9a7aa8, hillFar: 0x3d3c6c, hillNear: 0x2c3252, glow: 0xc8d0ff, window: 0xffb050, windowI: 1.0 }
+  ];
+
+  var SKY_VERTEX = 'varying vec3 vP; void main() { vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+  var SKY_FRAGMENT = 'uniform vec3 top; uniform vec3 mid; uniform vec3 bottom; varying vec3 vP;' +
+    'void main() { float h = clamp(vP.y * 2.4 + 0.3, 0.0, 1.0);' +
+    ' vec3 c = mix(bottom, mid, smoothstep(0.0, 0.5, h)); c = mix(c, top, smoothstep(0.45, 1.0, h)); gl_FragColor = vec4(c, 1.0); }';
+
+  // ---------------------------------------------------------------- the bird
+
+  function featherShape(T) {
+    var s = new T.Shape();
+    s.moveTo(0, 3);
+    s.quadraticCurveTo(-8, 8, -25, -1);
+    s.lineTo(-21, -5);
+    s.lineTo(-25, -8);
+    s.lineTo(-18, -10);
+    s.lineTo(-21, -14);
+    s.lineTo(-8, -12);
+    s.quadraticCurveTo(-2, -8, 0, 3);
+    return s;
   }
 
-  // The bird with the helmet, about 50 wide and 44 tall, looking to the right.
-  function buildBird(T) {
+  // The bird with the helmet, about 50 wide and 44 tall, looking to the right. Wings, tail and eyes are returned to be animated.
+  function buildBird(T, env) {
     var group = new T.Group();
-    var feather = phong(T, 0x3b4455, { shininess: 25 });
-    var belly = phong(T, 0xe8ecf2);
-    var white = phong(T, 0xf4f1ec, { shininess: 70 });
-    var dark = new T.MeshPhongMaterial({ color: 0x10131a });
-    var orange = phong(T, 0xf5a623);
-    var body = new T.Mesh(new T.SphereGeometry(19, 24, 16), feather);
-    body.scale.set(1.15, 1, 1);
+    var feather = new T.MeshStandardMaterial({ color: 0x3b4558, roughness: 0.65, metalness: 0.05, envMap: env, envMapIntensity: 0.35 });
+    var featherLight = new T.MeshStandardMaterial({ color: 0x566178, roughness: 0.7, metalness: 0.05 });
+    var belly = new T.MeshStandardMaterial({ color: 0xeaeef4, roughness: 0.8 });
+    var white = new T.MeshStandardMaterial({ color: 0xf6f3ee, roughness: 0.28, metalness: 0.08, envMap: env, envMapIntensity: 0.9 });
+    var eyeWhite = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 });
+    var dark = new T.MeshStandardMaterial({ color: 0x0d1016, roughness: 0.3 });
+    var orange = new T.MeshStandardMaterial({ color: 0xf5a623, roughness: 0.45 });
+    var lamp = new T.MeshStandardMaterial({ color: 0xfff1a0, emissive: 0xffd24a, emissiveIntensity: 1.2 });
+
+    var body = new T.Mesh(new T.SphereGeometry(19, 28, 20), feather);
+    body.scale.set(1.14, 1, 1);
     addTo(group, body, 0, -2, 0);
-    var chest = new T.Mesh(new T.SphereGeometry(14, 20, 14), belly);
-    chest.scale.set(1, 1.1, 0.9);
-    addTo(group, chest, 4, -8, 6);
-    addTo(group, new T.Mesh(new T.SphereGeometry(5.5, 14, 10), white), 10, 5, 14);
-    addTo(group, new T.Mesh(new T.SphereGeometry(2.8, 10, 8), dark), 12, 5, 18.5);
-    addTo(group, new T.Mesh(new T.SphereGeometry(5.5, 14, 10), white), 10, 5, -14);
-    addTo(group, new T.Mesh(new T.SphereGeometry(2.8, 10, 8), dark), 12, 5, -18.5);
-    var beak = new T.Mesh(new T.ConeGeometry(5.5, 13, 14), orange);
-    beak.rotation.z = -Math.PI / 2;
-    addTo(group, beak, 24, -1, 0);
-    var tail = new T.Mesh(new T.ConeGeometry(5, 13, 10), feather);
-    tail.rotation.z = Math.PI / 2;
-    addTo(group, tail, -24, -3, 0);
-    // helmet: half a ball, a brim and a ridge
-    addTo(group, new T.Mesh(new T.SphereGeometry(16, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), white), 0, 8, 0);
-    addTo(group, new T.Mesh(new T.CylinderGeometry(19, 19, 2.2, 28), white), 0, 8, 0);
-    addTo(group, new T.Mesh(new T.BoxGeometry(5, 2.4, 20), phong(T, 0xd9d4cc)), 0, 24, 0);
-    // wings
+    var chest = new T.Mesh(new T.SphereGeometry(14, 22, 16), belly);
+    chest.scale.set(1, 1.12, 0.9);
+    addTo(group, chest, 5, -8, 7);
+    // cheek feathers
+    addTo(group, new T.Mesh(new T.SphereGeometry(7, 14, 10), featherLight), 6, 0, 14).scale.set(1.2, 0.9, 0.7);
+
+    // eyes: near one is seen from the side; each is a group so it can blink
+    var eyes = [];
+    [1, -1].forEach(function (side) {
+      var e = new T.Group();
+      var white1 = new T.Mesh(new T.SphereGeometry(6, 16, 12), eyeWhite);
+      white1.scale.set(1, 1.08, 0.6);
+      e.add(white1);
+      addTo(e, new T.Mesh(new T.SphereGeometry(3.2, 12, 10), dark), 2, 0, 3 * side);
+      addTo(e, new T.Mesh(new T.SphereGeometry(1.1, 8, 6), eyeWhite), 3, 1.6, 4.6 * side);
+      var brow = new T.Mesh(new T.BoxGeometry(11, 2.4, 2.4), dark); // grumpy brow, like the flat bird
+      brow.rotation.z = -0.38;
+      addTo(e, brow, 1.5, 7.2, 1.2 * side);
+      e.position.set(10.5, 5, 14.2 * side);
+      group.add(e);
+      eyes.push(e);
+    });
+
+    // beak
+    var upper = new T.Mesh(new T.ConeGeometry(5.5, 14, 16), orange);
+    upper.rotation.z = -Math.PI / 2;
+    upper.scale.set(1, 1, 0.85);
+    addTo(group, upper, 24.5, 0.5, 0);
+    var lower = new T.Mesh(new T.ConeGeometry(4, 9, 12), orange);
+    lower.rotation.z = -Math.PI / 2;
+    addTo(group, lower, 21.5, -3.2, 0);
+
+    // helmet: a dome, a brim, a ridge, a lamp and a stripe
+    addTo(group, new T.Mesh(new T.SphereGeometry(16.5, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2), white), 0, 8.5, 0);
+    addTo(group, new T.Mesh(new T.CylinderGeometry(20, 20, 2.4, 32), white), 0, 8.5, 0);
+    addTo(group, new T.Mesh(new T.BoxGeometry(5, 2.6, 22), white), 0, 25, 0);
+    addTo(group, new T.Mesh(new T.CylinderGeometry(3, 3.6, 3, 12), lamp), 14.5, 19, 0).rotation.z = -1.0;
+
+    // legs tucked under the body
+    [1, -1].forEach(function (side) {
+      var leg = new T.Mesh(new T.CylinderGeometry(1.1, 1.1, 8, 6), orange);
+      addTo(group, leg, 2, -21, 6 * side).rotation.z = 0.5;
+      var toe = new T.Mesh(new T.BoxGeometry(6, 1.4, 1.8), orange);
+      addTo(group, toe, 5, -24.5, 6 * side);
+    });
+
+    // tail: three feathers in a fan
+    var tail = new T.Group();
+    var tailShape = new T.Shape();
+    tailShape.moveTo(0, 0);
+    tailShape.quadraticCurveTo(-8, 4, -17, 3);
+    tailShape.lineTo(-17, -3);
+    tailShape.quadraticCurveTo(-8, -4, 0, 0);
+    [-0.35, 0, 0.35].forEach(function (a) {
+      var f = new T.Mesh(new T.ExtrudeGeometry(tailShape, { depth: 2.4, bevelEnabled: false }), feather);
+      f.rotation.z = a;
+      f.position.z = -1.2;
+      tail.add(f);
+    });
+    tail.position.set(-20, -3, 0);
+    group.add(tail);
+
+    // wings: a feather shape on each side, hinged at the shoulder, swinging in the view plane
     var wings = [];
+    var wingGeo = new T.ExtrudeGeometry(featherShape(T), { depth: 2.6, bevelEnabled: true, bevelSize: 0.6, bevelThickness: 0.6, bevelSegments: 1 });
     [1, -1].forEach(function (side) {
       var pivot = new T.Group();
-      var wing = new T.Mesh(new T.BoxGeometry(22, 4, 14), feather);
-      wing.position.set(-8, 0, 0);
-      pivot.add(wing);
-      pivot.position.set(-2, -3, side * 17);
+      var w = new T.Mesh(wingGeo, side === 1 ? feather : featherLight);
+      w.position.z = -1.3;
+      pivot.add(w);
+      pivot.position.set(-4, 4, side * 18.5);
       group.add(pivot);
       wings.push({ pivot: pivot, side: side });
     });
-    return { group: group, height: 44, width: 50, tails: [], wings: wings };
+
+    shadow(group, true, true);
+    return { group: group, height: 44, width: 50, wings: wings, tail: tail, eyes: eyes, body: body };
   }
 
   // ---------------------------------------------------------------- pickups
@@ -144,251 +225,401 @@
     return s;
   }
 
-  function buildStar(T) {
-    var geo = new T.ExtrudeGeometry(starShape(T, 21, 9.5), { depth: 7, bevelEnabled: true, bevelSize: 2.2, bevelThickness: 2.2, bevelSegments: 2 });
-    geo.center();
-    return new T.Mesh(geo, phong(T, 0xffc926, { emissive: 0x6b4a00, shininess: 110 }));
-  }
-
-  function buildShieldItem(T) {
+  function buildStar(T, env, halo) {
     var g = new T.Group();
-    var bubble = new T.Mesh(new T.SphereGeometry(20, 20, 14), new T.MeshPhongMaterial({
-      color: 0x6ee0ff, emissive: 0x1a6a90, transparent: true, opacity: 0.45, depthWrite: false, shininess: 120
-    }));
-    g.add(bubble);
-    var ring = new T.Mesh(new T.TorusGeometry(20, 1.4, 8, 28), phong(T, 0xdaf6ff, { emissive: 0x3aa0c8 }));
-    g.add(ring);
-    var core = new T.Mesh(new T.OctahedronGeometry(8), phong(T, 0xffffff, { emissive: 0x4ab8e8 }));
-    g.add(core);
-    g.userData.core = core;
+    var geo = new T.ExtrudeGeometry(starShape(T, 21, 9.5), { depth: 7, bevelEnabled: true, bevelSize: 2.2, bevelThickness: 2.2, bevelSegments: 3 });
+    geo.center();
+    var star = new T.Mesh(geo, new T.MeshStandardMaterial({ color: 0xffc926, emissive: 0x7a5200, emissiveIntensity: 0.8, roughness: 0.25, metalness: 0.7, envMap: env }));
+    star.castShadow = true;
+    g.add(star);
+    if (halo) {
+      var h = new T.Sprite(new T.SpriteMaterial({ map: halo, color: 0xffd860, transparent: true, opacity: 0.6, depthWrite: false, blending: T.AdditiveBlending }));
+      h.scale.set(85, 85, 1);
+      g.add(h);
+      g.userData.halo = h;
+    }
+    g.userData.spin = star;
     return g;
   }
 
-  // ---------------------------------------------------------------- themes
-
-  var THEMES = {
-    kiro: {
-      sky: [[0, '#0b0a2a'], [0.45, '#2b1f5e'], [0.8, '#8a4a80'], [1, '#f0906c']],
-      fallbackSky: 0x1c1747,
-      fog: 0x2b1f5e,
-      ambient: [0x8f8fc4, 0.85],
-      sun: [0xffffff, 0.8],
-      groundTop: ['#3fa860', '#35935a'], groundFront: '#5a3f26',
-      hills: [{ color: 0x2c2358, z: -380, k: 0.12, n: 6 }, { color: 0x1d1745, z: -240, k: 0.25, n: 5 }]
-    },
-    acciaieria: {
-      sky: [[0, '#4f9fe0'], [0.6, '#9ad2f2'], [1, '#e9f4fb']],
-      fallbackSky: 0x8fd0f2,
-      fog: 0xbfe0f3,
-      ambient: [0xdbe8f5, 0.9],
-      sun: [0xfff3d6, 1.0],
-      groundTop: ['#6cc23a', '#5aab2e'], groundFront: '#6b4a2b'
+  function buildShieldItem(T, halo) {
+    var g = new T.Group();
+    var bubble = new T.Mesh(new T.SphereGeometry(20, 24, 16), new T.MeshPhongMaterial({
+      color: 0x6ee0ff, emissive: 0x1a6a90, transparent: true, opacity: 0.4, depthWrite: false, shininess: 150
+    }));
+    g.add(bubble);
+    var ring = new T.Mesh(new T.TorusGeometry(20, 1.3, 8, 32), new T.MeshStandardMaterial({ color: 0xdaf6ff, emissive: 0x3aa0c8, emissiveIntensity: 0.9 }));
+    g.add(ring);
+    var ring2 = new T.Mesh(new T.TorusGeometry(15, 0.9, 8, 28), new T.MeshStandardMaterial({ color: 0xbff0ff, emissive: 0x2a88b0, emissiveIntensity: 0.9 }));
+    ring2.rotation.x = Math.PI / 2;
+    g.add(ring2);
+    var core = new T.Mesh(new T.OctahedronGeometry(8), new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0x4ab8e8, emissiveIntensity: 1, roughness: 0.2 }));
+    g.add(core);
+    if (halo) {
+      var h = new T.Sprite(new T.SpriteMaterial({ map: halo, color: 0x7be6ff, transparent: true, opacity: 0.55, depthWrite: false, blending: T.AdditiveBlending }));
+      h.scale.set(95, 95, 1);
+      g.add(h);
     }
-  };
+    g.userData.core = core;
+    g.userData.ring = ring;
+    g.userData.ring2 = ring2;
+    return g;
+  }
 
   // ---------------------------------------------------------------- the world
 
-  // T: the THREE namespace. version: 'kiro' or 'acciaieria'. cfg: game.js CONFIG.
-  function createWorld(T, version, cfg) {
-    var acc = version === 'acciaieria';
-    var theme = THEMES[acc ? 'acciaieria' : 'kiro'];
+  // T: the THREE namespace. cfg: game.js CONFIG. quality: { shadowSize } (0 turns the shadows off).
+  function createWorld(T, cfg, quality) {
+    quality = quality || {};
     var W = cfg.WIDTH, H = cfg.HEIGHT, G = cfg.GROUND_HEIGHT, WW = cfg.WALL_WIDTH;
     var scene = new T.Scene();
-    var camera = new T.PerspectiveCamera(40, W / H, 10, 7000);
-    var camBase = new T.Vector3(262, 348, 925);
-    var camTarget = new T.Vector3(240, 320, 0);
-    var glowTex = glowTexture(T);
+    var camera = new T.PerspectiveCamera(40, W / H, 10, 8000);
+    var CAM = { x: 262, y: 348, z: 925 }, AIM = { x: 240, y: 320, z: 0 };
+    var env = envCube(T);
+    var glowTex = radialTexture(T, [[0, 'rgba(255,255,255,1)'], [0.3, 'rgba(255,255,255,0.4)'], [1, 'rgba(255,255,255,0)']]);
+    var smokeTex = radialTexture(T, [[0, 'rgba(255,255,255,0.85)'], [0.55, 'rgba(255,255,255,0.35)'], [1, 'rgba(255,255,255,0)']]);
+    var moments = MOMENTS.map(function (m) {
+      var o = {};
+      for (var k in m) o[k] = typeof m[k] === 'number' && k !== 'sunI' && k !== 'hemiI' && k !== 'windowI' ? new T.Color(m[k]) : m[k];
+      return o;
+    });
+    var tmpA = new T.Color(), tmpB = new T.Color();
+    if (env) scene.environment = env;
+    scene.fog = new T.Fog(0xcfe6f5, 1500, 5200);
 
-    var sky = gradientTexture(T, theme.sky);
-    scene.background = sky || new T.Color(theme.fallbackSky);
-    scene.fog = new T.Fog(theme.fog, 1500, 4200);
+    // ---- sky dome: a big ball around the camera with three colours from the horizon up
+    var skyUniforms = { top: { value: new T.Color() }, mid: { value: new T.Color() }, bottom: { value: new T.Color() } };
+    var sky = new T.Mesh(new T.SphereGeometry(4000, 24, 16), new T.ShaderMaterial({
+      uniforms: skyUniforms, vertexShader: SKY_VERTEX, fragmentShader: SKY_FRAGMENT, side: T.BackSide, depthWrite: false, fog: false
+    }));
+    sky.renderOrder = -10;
+    scene.add(sky);
 
-    scene.add(new T.AmbientLight(theme.ambient[0], theme.ambient[1]));
-    var sun = new T.DirectionalLight(theme.sun[0], theme.sun[1]);
-    sun.position.set(-260, 700, 600);
+    // ---- lights: hemisphere, the sun with shadows, a cool fill
+    var hemi = new T.HemisphereLight(0xcfe8ff, 0x6a5a3a, 0.75);
+    scene.add(hemi);
+    var sun = new T.DirectionalLight(0xfff3d0, 1.9);
+    sun.position.set(-260, 950, 700);
+    sun.target.position.set(240, 150, 0);
     scene.add(sun);
-    var glowLight = new T.PointLight(acc ? 0xffe9b0 : 0xb9a8ff, 0.9, 260, 1.5);
-    scene.add(glowLight);
+    scene.add(sun.target);
+    if (quality.shadowSize) {
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(quality.shadowSize, quality.shadowSize);
+      var sc = sun.shadow.camera;
+      sc.left = -600; sc.right = 600; sc.top = 560; sc.bottom = -460; sc.near = 100; sc.far = 3200;
+      sun.shadow.bias = -0.0006;
+      sun.shadow.normalBias = 1.2;
+      sun.shadow.radius = 3;
+      sc.updateProjectionMatrix();
+    }
+    var fill = new T.DirectionalLight(0x9fc4ff, 0.35);
+    fill.position.set(600, 200, 800);
+    scene.add(fill);
+    var heroLight = new T.PointLight(0xffe9b0, 0.6, 220, 1.6);
+    scene.add(heroLight);
 
-    // ground: a long block, the grass and the earth scroll with the distance run
+    // ---- sun and stars
+    var sunDisc = new T.Mesh(new T.SphereGeometry(58, 28, 18), new T.MeshBasicMaterial({ color: 0xfff3b0, fog: false, toneMapped: false }));
+    scene.add(sunDisc);
+    var sunGlow = null;
+    if (glowTex) {
+      sunGlow = new T.Sprite(new T.SpriteMaterial({ map: glowTex, color: 0xfff3b0, transparent: true, opacity: 0.32, depthWrite: false, blending: T.AdditiveBlending, fog: false, toneMapped: false }));
+      sunGlow.scale.set(520, 520, 1);
+      scene.add(sunGlow);
+    }
+    var starPts = [];
+    var seed = 11;
+    var rnd = function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (var si = 0; si < 150; si++) starPts.push(-800 + rnd() * 1800, 220 + rnd() * 950, -1500 - rnd() * 400);
+    var starGeo = new T.BufferGeometry();
+    starGeo.setAttribute('position', new T.Float32BufferAttribute(starPts, 3));
+    var starMat = new T.PointsMaterial({ color: 0xffffff, size: 2.6, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false });
+    var starField = new T.Points(starGeo, starMat);
+    scene.add(starField);
+
+    // ---- ground: a long block; grass and earth scroll with the distance run
     var groundTop = makeTexture(T, 128, 128, function (g, w, h) {
-      g.fillStyle = theme.groundTop[0];
+      g.fillStyle = '#6cc23a';
       g.fillRect(0, 0, w, h);
-      g.fillStyle = theme.groundTop[1];
+      g.fillStyle = '#5eae30';
       g.fillRect(0, 0, w / 2, h);
+      g.fillStyle = 'rgba(255,255,255,0.06)';
+      for (var i = 0; i < 40; i++) g.fillRect((i * 37) % w, (i * 53) % h, 2, 5);
     });
     var groundFront = makeTexture(T, 128, 128, function (g, w, h) {
-      g.fillStyle = theme.groundFront;
+      g.fillStyle = '#6b4a2b';
       g.fillRect(0, 0, w, h);
       g.fillStyle = 'rgba(0,0,0,0.22)';
-      [[18, 40, 9], [70, 22, 7], [100, 70, 10], [40, 96, 8], [12, 120, 6], [84, 112, 7]].forEach(function (d) {
+      [[18, 40, 9], [70, 28, 7], [100, 74, 10], [40, 98, 8], [12, 120, 6], [84, 114, 7]].forEach(function (d) {
         g.beginPath();
         g.arc(d[0], d[1], d[2], 0, 6.2832);
         g.fill();
       });
-      g.fillStyle = theme.groundTop[0];
+      g.fillStyle = '#6cc23a';
       g.fillRect(0, 0, w, 14);
+      g.fillStyle = '#4a9a28';
+      for (var x = 0; x < w; x += 8) g.fillRect(x, 10, 5, 8 + (x * 7) % 6);
     });
-    var GW = 2800, GD = 800;
-    [groundTop, groundFront].forEach(function (t) {
-      if (!t) return;
-      t.wrapS = t.wrapT = T.RepeatWrapping;
-    });
+    var GW = 3200, GD = 900;
+    [groundTop, groundFront].forEach(function (t) { if (t) t.wrapS = t.wrapT = T.RepeatWrapping; });
     if (groundTop) groundTop.repeat.set(GW / 128, GD / 128);
     if (groundFront) groundFront.repeat.set(GW / 128, 1);
-    var earth = phong(T, groundFront ? 0xffffff : 0x6b4a2b, { map: groundFront, shininess: 5 });
-    var grass = phong(T, groundTop ? 0xffffff : 0x4caf50, { map: groundTop, shininess: 5 });
-    var ground = new T.Mesh(new T.BoxGeometry(GW, 300, GD), [earth, earth, grass, earth, earth, earth]);
-    ground.position.set(240, G - 150, -300);
+    var earth = new T.MeshStandardMaterial({ color: groundFront ? 0xffffff : 0x6b4a2b, map: groundFront, roughness: 0.95 });
+    var grass = new T.MeshStandardMaterial({ color: groundTop ? 0xffffff : 0x5eae30, map: groundTop, roughness: 0.9 });
+    var ground = new T.Mesh(new T.BoxGeometry(GW, 320, GD), [earth, earth, grass, earth, earth, earth]);
+    ground.position.set(240, G - 160, -330);
+    ground.receiveShadow = true;
     scene.add(ground);
 
-    // parallax things: placeAt(dist) gives the x of each; they move left slower than the walls the farther away they are
+    // ---- things that scroll: placeAt(dist) gives the x of each; the farther away, the slower
     var parallax = [];
+    var animators = []; // functions(now, phase) for smoke, glow, blinking lights
     function addParallax(obj, placeAt) {
       scene.add(obj);
       parallax.push({ obj: obj, placeAt: placeAt });
     }
 
-    var twinkle = null;
-    var stars = null;
-    if (!acc) {
-      var pts = [];
-      var seed = 7;
-      var rnd = function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-      for (var i = 0; i < 160; i++) pts.push(-700 + rnd() * 1700, 160 + rnd() * 900, -900 - rnd() * 400);
-      var sg = new T.BufferGeometry();
-      sg.setAttribute('position', new T.Float32BufferAttribute(pts, 3));
-      twinkle = new T.PointsMaterial({ color: 0xffffff, size: 3, sizeAttenuation: false, transparent: true, opacity: 0.9, fog: false });
-      stars = new T.Points(sg, twinkle);
-      scene.add(stars);
-      var moon = new T.Mesh(new T.SphereGeometry(70, 24, 16), new T.MeshBasicMaterial({ color: 0xfff1c4, fog: false }));
-      moon.position.set(420, 560, -900);
-      scene.add(moon);
-      var mg = glowSprite(T, glowTex, 0xfff1c4, 520, 0.35);
-      if (mg) { mg.position.set(420, 560, -910); scene.add(mg); }
-      theme.hills.forEach(function (h, hi) {
-        var group = new T.Group();
-        var mat = phong(T, h.color, { shininess: 4 });
-        for (var j = 0; j < h.n * 2; j++) { // two periods side by side, so the scroll has no seam
-          var r = 90 + (((j % h.n) * 53 + hi * 37) % 80);
-          var hill = new T.Mesh(new T.SphereGeometry(1, 20, 12), mat);
-          hill.scale.set(r * 1.9, r * 0.75, 120);
-          hill.position.set(j * (1300 / h.n), G - r * 0.12, 0);
-          group.add(hill);
-        }
-        group.position.z = h.z;
-        addParallax(group, function (dist) { return -300 - wrap(dist * h.k, 1300); });
-      });
-    } else {
-      var sunBall = new T.Mesh(new T.SphereGeometry(55, 24, 16), new T.MeshBasicMaterial({ color: 0xfff3b0, fog: false }));
-      sunBall.position.set(400, 540, -900);
-      scene.add(sunBall);
-      var sg2 = glowSprite(T, glowTex, 0xfff3b0, 700, 0.5);
-      if (sg2) { sg2.position.set(400, 540, -910); scene.add(sg2); }
-      // clouds
-      var cloudMat = new T.MeshLambertMaterial({ color: 0xffffff, emissive: 0x555e66 });
-      [[90, 470, -420, 1], [330, 560, -520, 1.3], [620, 430, -380, 0.8]].forEach(function (c) {
-        var cl = new T.Group();
-        [[0, 0, 26], [28, 6, 20], [-26, 4, 18], [10, 14, 20]].forEach(function (p) {
-          var s = new T.Mesh(new T.SphereGeometry(p[2], 14, 10), cloudMat);
-          s.scale.set(1, 0.7, 0.8);
-          s.position.set(p[0], p[1], 0);
-          cl.add(s);
-        });
-        cl.scale.setScalar(c[3] * 1.2);
-        cl.position.y = c[1];
-        cl.position.z = c[2];
-        addParallax(cl, function (dist) { return wrap(c[0] - dist * 0.3, 1000) - 250; });
-      });
-      // factory skyline: the same two units repeat, so the scroll has no seam
-      var hallMat = phong(T, 0x6b747e, { shininess: 10 });
-      var hallMat2 = phong(T, 0x8a939c, { shininess: 10 });
-      var roofMat = phong(T, 0x4b535c, { shininess: 10 });
-      var glassMat = phong(T, 0x2f4d6b, { emissive: 0x10202f, shininess: 60 });
-      var chimney = phong(T, 0x59616b, { shininess: 20 });
-      var signTex = makeTexture(T, 256, 64, function (g, w, h) {
-        g.fillStyle = '#d4d8dc';
-        g.fillRect(0, 0, w, h);
-        g.fillStyle = '#232a37';
-        g.font = 'bold 34px Arial, sans-serif';
-        g.textAlign = 'center';
-        g.textBaseline = 'middle';
-        g.fillText('ACCIAIERIA', w / 2, h / 2 + 2);
-      });
-      var buildUnit = function (variant) {
-        var u = new T.Group();
-        var hall = new T.Mesh(new T.BoxGeometry(300, 120, 140), variant ? hallMat2 : hallMat);
-        addTo(u, hall, 150, G + 60, 0);
-        addTo(u, new T.Mesh(new T.BoxGeometry(310, 10, 150), roofMat), 150, G + 125, 0);
-        for (var w = 0; w < 6; w++) addTo(u, new T.Mesh(new T.BoxGeometry(26, 14, 2), glassMat), 40 + w * 44, G + 82, 71);
-        if (variant) {
-          addTo(u, new T.Mesh(new T.CylinderGeometry(14, 18, 230, 14), chimney), 60, G + 235, -20);
-          addTo(u, new T.Mesh(new T.CylinderGeometry(11, 14, 170, 14), chimney), 110, G + 205, -30);
-          var sign = new T.Mesh(new T.PlaneGeometry(130, 32), new T.MeshBasicMaterial({ color: signTex ? 0xffffff : 0xd4d8dc, map: signTex }));
-          addTo(u, sign, 200, G + 100, 71.5);
-        } else {
-          addTo(u, new T.Mesh(new T.CylinderGeometry(16, 20, 280, 14), chimney), 230, G + 260, -20);
-        }
-        addTo(u, new T.Mesh(new T.BoxGeometry(260, 70, 110), variant ? hallMat : hallMat2), 470, G + 35, 10);
-        return u;
-      };
-      for (var u = 0; u < 5; u++) {
-        var unit = buildUnit(u % 2);
-        unit.position.z = -260;
-        addParallax(unit, (function (slot) { return function (dist) { return -250 + slot * 700 - wrap(dist * 0.15, 1400); }; })(u));
+    // far and near hills, in the colours of the hour
+    var hillMats = [phongLike(T, 0x86a3c4), phongLike(T, 0x6f9a6a)];
+    [{ z: -900, k: 0.05, n: 5, mat: 0, base: 170, spread: 110 }, { z: -560, k: 0.1, n: 6, mat: 1, base: 110, spread: 80 }].forEach(function (h, hi) {
+      var group = new T.Group();
+      for (var j = 0; j < h.n * 2; j++) {
+        var r = h.base + (((j % h.n) * 53 + hi * 37) % h.spread);
+        var hill = new T.Mesh(new T.SphereGeometry(1, 24, 14), hillMats[h.mat]);
+        hill.scale.set(r * 2.1, r * 0.8, 150);
+        hill.position.set(j * (1500 / h.n), G - r * 0.1, 0);
+        group.add(hill);
       }
+      group.position.z = h.z;
+      addParallax(group, function (dist) { return -400 - wrap(dist * h.k, 1500); });
+    });
+
+    // clouds
+    var cloudMat = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 1, emissive: 0x444c55, emissiveIntensity: 0.6 });
+    [[90, 480, -480, 1.2], [330, 575, -620, 1.5], [620, 440, -420, 0.95], [820, 540, -700, 1.3]].forEach(function (c) {
+      var cl = new T.Group();
+      [[0, 0, 26], [30, 6, 21], [-28, 4, 19], [10, 15, 21], [-8, 6, 22]].forEach(function (p) {
+        var s = new T.Mesh(new T.SphereGeometry(p[2], 16, 12), cloudMat);
+        s.scale.set(1, 0.72, 0.8);
+        s.position.set(p[0], p[1], 0);
+        cl.add(s);
+      });
+      cl.scale.setScalar(c[3]);
+      cl.position.y = c[1];
+      cl.position.z = c[2];
+      addParallax(cl, function (dist) { return wrap(c[0] - dist * 0.25, 1100) - 300; });
+    });
+
+    // factory skyline: two kinds of unit repeat, so the scroll has no seam
+    var hallMat = new T.MeshStandardMaterial({ color: 0x6f7882, roughness: 0.6, metalness: 0.3, envMap: env, envMapIntensity: 0.4 });
+    var hallMat2 = new T.MeshStandardMaterial({ color: 0x8e979f, roughness: 0.6, metalness: 0.3, envMap: env, envMapIntensity: 0.4 });
+    var roofMat = new T.MeshStandardMaterial({ color: 0x4b535c, roughness: 0.7, metalness: 0.3 });
+    var ribMat = new T.MeshStandardMaterial({ color: 0x5a636d, roughness: 0.7, metalness: 0.3 });
+    var chimneyMat = new T.MeshStandardMaterial({ color: 0x5c646e, roughness: 0.55, metalness: 0.5, envMap: env, envMapIntensity: 0.5 });
+    var stripeMat = new T.MeshStandardMaterial({ color: 0xc23b2a, roughness: 0.6 });
+    var windowMat = new T.MeshStandardMaterial({ color: 0x2f4d6b, emissive: 0xffa040, emissiveIntensity: 0, roughness: 0.2, metalness: 0.4 });
+    var furnaceMat = new T.MeshStandardMaterial({ color: 0xff8a2a, emissive: 0xff5a00, emissiveIntensity: 1.4 });
+    var signTex = makeTexture(T, 256, 64, function (g, w, h) {
+      g.fillStyle = '#d8dce0';
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = '#c23b2a';
+      g.fillRect(0, h - 8, w, 8);
+      g.fillStyle = '#232a37';
+      g.font = 'bold 36px Arial, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText('ACCIAIERIA', w / 2, h / 2 - 3);
+    });
+    var smokeSources = [];
+
+    function chimney(u, x, z, height, r) {
+      addTo(u, new T.Mesh(new T.CylinderGeometry(r * 0.78, r, height, 18), chimneyMat), x, G + height / 2, z);
+      addTo(u, new T.Mesh(new T.CylinderGeometry(r * 0.9, r * 0.9, 9, 18), stripeMat), x, G + height - 12, z);
+      addTo(u, new T.Mesh(new T.CylinderGeometry(r * 0.86, r * 0.86, 9, 18), stripeMat), x, G + height - 52, z);
+      smokeSources.push({ group: u, x: x, y: G + height, z: z, size: r });
     }
 
-    // ---- the character
-    var hero = acc ? buildBird(T) : buildGhost(T);
+    function buildUnit(variant) {
+      var u = new T.Group();
+      addTo(u, new T.Mesh(new T.BoxGeometry(300, 120, 140), variant ? hallMat2 : hallMat), 150, G + 60, 0);
+      addTo(u, new T.Mesh(new T.BoxGeometry(312, 9, 152), roofMat), 150, G + 124, 0);
+      for (var rb = 0; rb < 12; rb++) addTo(u, new T.Mesh(new T.BoxGeometry(5, 118, 3), ribMat), 20 + rb * 24.5, G + 60, 71.5);
+      for (var w = 0; w < 6; w++) addTo(u, new T.Mesh(new T.BoxGeometry(24, 15, 2), windowMat), 38 + w * 45, G + 86, 73);
+      // sawtooth roof
+      for (var s = 0; s < 4; s++) {
+        var saw = new T.Mesh(new T.BoxGeometry(66, 22, 4), roofMat);
+        saw.rotation.z = -0.35;
+        addTo(u, saw, 45 + s * 70, G + 138, 30);
+      }
+      if (variant) {
+        chimney(u, 60, -20, 235, 15);
+        chimney(u, 112, -32, 175, 11);
+        addTo(u, new T.Mesh(new T.PlaneGeometry(132, 33), new T.MeshBasicMaterial({ color: signTex ? 0xffffff : 0xd8dce0, map: signTex })), 205, G + 102, 74);
+      } else {
+        chimney(u, 232, -22, 285, 17);
+        // a round tank
+        addTo(u, new T.Mesh(new T.CylinderGeometry(34, 34, 90, 24), hallMat2), 36, G + 45, 34);
+        addTo(u, new T.Mesh(new T.SphereGeometry(34, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2), roofMat), 36, G + 90, 34);
+      }
+      // the second hall with a glowing furnace door
+      addTo(u, new T.Mesh(new T.BoxGeometry(260, 72, 112), variant ? hallMat : hallMat2), 470, G + 36, 10);
+      addTo(u, new T.Mesh(new T.BoxGeometry(48, 40, 2), furnaceMat), 470 + (variant ? 0 : 40), G + 26, 67);
+      // a pipe bridge between the halls
+      var bridge = new T.Mesh(new T.CylinderGeometry(5, 5, 200, 12), chimneyMat);
+      bridge.rotation.z = Math.PI / 2;
+      addTo(u, bridge, 300, G + 98, 30);
+      return u;
+    }
+    for (var uSlot = 0; uSlot < 5; uSlot++) {
+      var unit = buildUnit(uSlot % 2);
+      unit.position.z = -300;
+      addParallax(unit, (function (slot) { return function (dist) { return -300 + slot * 700 - wrap(dist * 0.15, 1400); }; })(uSlot));
+    }
+    // smoke: a handful of soft puffs per chimney, rising, growing and fading
+    var puffs = [];
+    if (smokeTex) {
+      smokeSources.forEach(function (src, si2) {
+        for (var k = 0; k < 7; k++) {
+          var sp = new T.Sprite(new T.SpriteMaterial({ map: smokeTex, color: 0xdddddd, transparent: true, opacity: 0, depthWrite: false }));
+          src.group.add(sp);
+          puffs.push({ sprite: sp, src: src, phase: k / 7 + si2 * 0.13 });
+        }
+      });
+    }
+    animators.push(function (now, ph) {
+      for (var i = 0; i < puffs.length; i++) {
+        var p = puffs[i];
+        var t = wrap(now / 5200 + p.phase, 1);
+        p.sprite.position.set(p.src.x + t * 70 + Math.sin(t * 9 + i) * 4, p.src.y + t * 230, p.src.z + 6);
+        var sz = (p.src.size * 2.2) + t * 90;
+        p.sprite.scale.set(sz, sz, 1);
+        p.sprite.material.opacity = Math.min(t * 8, 1) * (1 - t) * 0.5;
+        p.sprite.material.color.copy(tmpA.set(0xe6e6e6).lerp(tmpB.set(0x8a8090), ph.p));
+      }
+      furnaceMat.emissiveIntensity = 1.2 + Math.sin(now / 130) * 0.25 + Math.sin(now / 53) * 0.12;
+    });
+
+    // bushes along the ground (locked to the ground, so they move with the walls)
+    var bushMat = new T.MeshStandardMaterial({ color: 0x3a8a22, roughness: 0.95 });
+    var bushMat2 = new T.MeshStandardMaterial({ color: 0x4a9e2c, roughness: 0.95 });
+    for (var b = 0; b < 14; b++) {
+      var bush = new T.Group();
+      var br = 14 + (b * 7) % 14;
+      [[0, 0, br], [br * 0.9, -br * 0.15, br * 0.75], [-br * 0.85, -br * 0.2, br * 0.7]].forEach(function (pp, pi) {
+        addTo(bush, new T.Mesh(new T.SphereGeometry(pp[2], 14, 10), pi % 2 ? bushMat2 : bushMat), pp[0], pp[1] + br * 0.7, 0);
+      });
+      shadow(bush, true, true);
+      bush.position.set(0, G, -75 - (b % 3) * 18);
+      addParallax(bush, (function (bi) { return function (dist) { return wrap(bi * 83 - dist, 1160) - 140; }; })(b));
+    }
+
+    // a fence in front of the play area: fast, close things make the depth felt
+    var woodMat = new T.MeshStandardMaterial({ color: 0x8a6a40, roughness: 0.9 });
+    for (var f = 0; f < 10; f++) {
+      var fence = new T.Group();
+      addTo(fence, new T.Mesh(new T.BoxGeometry(7, 46, 7), woodMat), 0, G + 23, 0);
+      addTo(fence, new T.Mesh(new T.BoxGeometry(120, 6, 3), woodMat), 60, G + 34, 0);
+      addTo(fence, new T.Mesh(new T.BoxGeometry(120, 6, 3), woodMat), 60, G + 18, 0);
+      shadow(fence, true, true);
+      fence.position.z = 175;
+      addParallax(fence, (function (fi) { return function (dist) { return wrap(fi * 120 - dist * 1.25, 1200) - 220; }; })(f));
+    }
+
+    // speed streaks, brighter as the walls go faster
+    var streaks = [];
+    var streakGeo = new T.PlaneGeometry(90, 1.6);
+    for (var sk = 0; sk < 8; sk++) {
+      var streak = new T.Mesh(streakGeo, new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+      streak.position.set(0, 160 + (sk * 71) % 420, 120 + (sk % 3) * 30);
+      scene.add(streak);
+      streaks.push({ mesh: streak, k: 2.4 + (sk % 4) * 0.5, base: sk * 131 });
+    }
+
+    // ---- the bird and its light
+    var hero = buildBird(T, env);
     scene.add(hero.group);
-    var heroGlow = glowSprite(T, glowTex, acc ? 0xffeeaa : 0xb9a8ff, 120, acc ? 0.3 : 0.5);
-    if (heroGlow) scene.add(heroGlow);
-    var aura = new T.Mesh(new T.SphereGeometry(1, 24, 16), new T.MeshPhongMaterial({
-      color: 0x6ee0ff, emissive: 0x1a6a90, transparent: true, opacity: 0.28, depthWrite: false, blending: T.AdditiveBlending
+    var heroGlow = null;
+    if (glowTex) {
+      heroGlow = new T.Sprite(new T.SpriteMaterial({ map: glowTex, color: 0xffeeaa, transparent: true, opacity: 0.1, depthWrite: false, blending: T.AdditiveBlending }));
+      heroGlow.scale.set(105, 105, 1);
+      scene.add(heroGlow);
+    }
+    var aura = new T.Mesh(new T.SphereGeometry(1, 28, 18), new T.MeshPhongMaterial({
+      color: 0x6ee0ff, emissive: 0x1a6a90, transparent: true, opacity: 0.3, depthWrite: false, blending: T.AdditiveBlending
     }));
     aura.visible = false;
     scene.add(aura);
 
-    // ---- walls
-    var mats = {
-      kiro: [phong(T, 0x4caf7a, { shininess: 50 }), phong(T, 0x3b9a69, { shininess: 50 })],
-      steel: [phong(T, 0x8f98a3, { shininess: 90, specular: 0xbbbbbb }), phong(T, 0x59616b, { shininess: 60 })],
-      hot: [phong(T, 0xe0661c, { emissive: 0x8a2c00, shininess: 40 }), phong(T, 0x464b53, { shininess: 60 })],
-      craneBody: phong(T, 0x3d434c, { shininess: 40 }),
-      yellow: phong(T, 0xf2b705, { shininess: 30 }),
-      black: phong(T, 0x14161a, { shininess: 10 })
-    };
+    // ---- walls: pipes with bands, hot pipes that glow, cranes with warning lights
+    var steel = new T.MeshStandardMaterial({ color: 0x9aa3ae, roughness: 0.32, metalness: 0.85, envMap: env, envMapIntensity: 1.0 });
+    var steelDark = new T.MeshStandardMaterial({ color: 0x59616b, roughness: 0.4, metalness: 0.8, envMap: env, envMapIntensity: 0.8 });
+    var hotBody = new T.MeshStandardMaterial({ color: 0xe0661c, emissive: 0x8a2c00, emissiveIntensity: 0.7, roughness: 0.45, metalness: 0.4, envMap: env, envMapIntensity: 0.5 });
+    var hotSeam = new T.MeshStandardMaterial({ color: 0xffb04a, emissive: 0xff7a1a, emissiveIntensity: 1.2, roughness: 0.3 });
+    var craneMat = new T.MeshStandardMaterial({ color: 0x3d434c, roughness: 0.5, metalness: 0.7, envMap: env, envMapIntensity: 0.6 });
+    var yellow = new T.MeshStandardMaterial({ color: 0xf2b705, roughness: 0.45, metalness: 0.2 });
+    var black = new T.MeshStandardMaterial({ color: 0x14161a, roughness: 0.6 });
+    var warnLights = [];
+    animators.push(function (now) {
+      hotBody.emissiveIntensity = 0.65 + Math.sin(now / 420) * 0.2;
+      hotSeam.emissiveIntensity = 1.1 + Math.sin(now / 210) * 0.35;
+      warnLights.forEach(function (wl, i) { wl.material.emissiveIntensity = Math.sin(now / 260 + i) > 0.2 ? 1.6 : 0.1; });
+    });
     var walls = new Map();
     var pickupsRoot = new T.Group();
     scene.add(pickupsRoot);
 
-    // A pipe from y0 up to y1 (world y) with its collar at the end next to the gap (atTop: the collar is at y0).
+    // A pipe from y0 to y1 (world y); the collar is at the end next to the gap.
     function pipe(group, look, y0, y1, atTop) {
       var len = y1 - y0;
       if (len <= 0) return;
-      var m = mats[look];
-      var body = new T.Mesh(new T.CylinderGeometry(WW / 2, WW / 2, len, 22), m[0]);
-      addTo(group, body, 0, (y0 + y1) / 2, 0);
-      var collar = new T.Mesh(new T.CylinderGeometry(WW / 2 + 5, WW / 2 + 5, 24, 22), m[1]);
-      addTo(group, collar, 0, atTop ? y0 + 12 : y1 - 12, 0);
+      var hot = look === 'hot';
+      addTo(group, new T.Mesh(new T.CylinderGeometry(WW / 2, WW / 2, len, 28), hot ? hotBody : steel), 0, (y0 + y1) / 2, 0);
+      var collarY = atTop ? y0 + 13 : y1 - 13;
+      addTo(group, new T.Mesh(new T.CylinderGeometry(WW / 2 + 5, WW / 2 + 5, 26, 28), steelDark), 0, collarY, 0);
+      addTo(group, new T.Mesh(new T.TorusGeometry(WW / 2 + 5, 1.6, 8, 28), steel), 0, atTop ? y0 + 26 : y1 - 26, 0).rotation.x = Math.PI / 2;
+      // bands along the pipe, away from the collar
+      var step = 95, from = atTop ? y0 + 70 : y1 - 70, dir = atTop ? 1 : -1;
+      for (var y = from, n = 0; n < 9 && (dir > 0 ? y < y1 - 20 : y > y0 + 20); y += dir * step, n++) {
+        addTo(group, new T.Mesh(new T.CylinderGeometry(WW / 2 + 2.2, WW / 2 + 2.2, 9, 28), hot ? steelDark : steelDark), 0, y, 0);
+      }
+      if (hot) {
+        // a glowing seam down the side that faces the camera
+        addTo(group, new T.Mesh(new T.BoxGeometry(3.2, len, 3), hotSeam), 11, (y0 + y1) / 2, WW / 2 - 1.5);
+        addTo(group, new T.Mesh(new T.BoxGeometry(3.2, len, 3), hotSeam), -15, (y0 + y1) / 2, WW / 2 - 4);
+      } else {
+        // a bright strip of highlight
+        addTo(group, new T.Mesh(new T.BoxGeometry(2, len, 2), steelDark), -9, (y0 + y1) / 2, WW / 2 - 0.3);
+      }
     }
 
     function crane(group, y0, y1, atTop) {
       var len = y1 - y0;
       if (len <= 0) return;
-      [-1, 1].forEach(function (s) { addTo(group, new T.Mesh(new T.BoxGeometry(12, len, 14), mats.craneBody), s * (WW / 2 - 4), (y0 + y1) / 2, 0); });
-      var by = atTop ? y0 + 14 : y1 - 14;
-      addTo(group, new T.Mesh(new T.BoxGeometry(WW + 26, 28, 34), mats.craneBody), 0, by, 0);
-      for (var i = 0; i < 5; i++) {
-        addTo(group, new T.Mesh(new T.BoxGeometry((WW + 26) / 5, 28.4, 34.6), i % 2 ? mats.black : mats.yellow), -((WW + 26) / 2) + (WW + 26) / 10 + i * (WW + 26) / 5, by, 0);
+      [-1, 1].forEach(function (s) { addTo(group, new T.Mesh(new T.BoxGeometry(12, len, 14), craneMat), s * (WW / 2 - 4), (y0 + y1) / 2, 0); });
+      // cross braces
+      var segs = Math.max(1, Math.min(6, Math.floor(len / 90)));
+      var segH = len / segs;
+      for (var i = 0; i < segs; i++) {
+        var brace = new T.Mesh(new T.BoxGeometry(4, Math.sqrt(segH * segH + (WW - 8) * (WW - 8)), 5), craneMat);
+        brace.rotation.z = Math.atan2(WW - 8, segH) * (i % 2 ? 1 : -1);
+        addTo(group, brace, 0, y0 + segH * (i + 0.5), 0);
       }
+      var by = atTop ? y0 + 15 : y1 - 15;
+      addTo(group, new T.Mesh(new T.BoxGeometry(WW + 28, 30, 36), craneMat), 0, by, 0);
+      var bw = (WW + 28) / 6;
+      for (var j = 0; j < 6; j++) {
+        addTo(group, new T.Mesh(new T.BoxGeometry(bw, 30.4, 36.6), j % 2 ? black : yellow), -((WW + 28) / 2) + bw / 2 + j * bw, by, 0);
+      }
+      var lampM = new T.Mesh(new T.SphereGeometry(4, 10, 8), new T.MeshStandardMaterial({ color: 0xff3b2e, emissive: 0xff2010, emissiveIntensity: 1 }));
+      addTo(group, lampM, 0, by, 19);
+      warnLights.push(lampM);
     }
 
     function buildWall(wall) {
       var g = new T.Group();
-      var look = acc ? (wall.look || 'steel') : 'kiro';
-      var gapTop = H - wall.gapY;                  // world y of the top edge of the gap
+      var look = wall.look || 'steel';
+      var gapTop = H - wall.gapY;
       var gapBottom = H - (wall.gapY + wall.gapSize);
       if (look === 'crane') {
         crane(g, gapTop, H + 500, true);
@@ -397,9 +628,10 @@
         pipe(g, look, gapTop, H + 500, true);
         pipe(g, look, G - 20, gapBottom, false);
       }
+      shadow(g, true, true);
       var pickups = {};
-      if (wall.star) { pickups.star = buildStar(T); pickupsRoot.add(pickups.star); }
-      if (wall.shield) { pickups.shield = buildShieldItem(T); pickupsRoot.add(pickups.shield); }
+      if (wall.star) { pickups.star = buildStar(T, env, glowTex); pickupsRoot.add(pickups.star); }
+      if (wall.shield) { pickups.shield = buildShieldItem(T, glowTex); pickupsRoot.add(pickups.shield); }
       scene.add(g);
       return { group: g, pickups: pickups };
     }
@@ -412,7 +644,7 @@
       });
     }
 
-    var world = { scene: scene, camera: camera, version: version, hero: hero, walls: walls, transform: [1, 0, 0, 1, 0, 0] };
+    var world = { scene: scene, camera: camera, hero: hero, walls: walls, transform: [1, 0, 0, 1, 0, 0], phase: 0 };
 
     // Where the play plane z = 0 lands on the 480 x 640 picture, as a canvas transform [a, b, c, d, e, f]:
     // lets 2D effects drawn in game pixels sit on the 3D scene.
@@ -426,11 +658,53 @@
       world.transform = [(p10.x - p00.x) / W, (p10.y - p00.y) / W, (p01.x - p00.x) / H, (p01.y - p00.y) / H, p00.x, p00.y];
     }
 
-    // game may be null (the start screen shows the scene without a round). opts: { shake: { x, y } }
+    // The light, sky and colours for a moment of the day, p from 0 (noon) to 1 (dusk).
+    function applyMoment(p) {
+      var idx = p < 0.5 ? 0 : 1;
+      var t = smooth((p - idx * 0.5) / 0.5);
+      var a = moments[idx], b = moments[idx + 1];
+      function mix(target, key) { target.copy(a[key]).lerp(b[key], t); }
+      mix(skyUniforms.top.value, 'top');
+      mix(skyUniforms.mid.value, 'mid');
+      mix(skyUniforms.bottom.value, 'bottom');
+      mix(scene.fog.color, 'fog');
+      mix(sun.color, 'sun');
+      sun.intensity = a.sunI + (b.sunI - a.sunI) * t;
+      mix(hemi.color, 'hemiSky');
+      mix(hemi.groundColor, 'hemiGround');
+      hemi.intensity = a.hemiI + (b.hemiI - a.hemiI) * t;
+      mix(cloudMat.color, 'cloud');
+      mix(hillMats[0].color, 'hillFar');
+      mix(hillMats[1].color, 'hillNear');
+      mix(sunDisc.material.color, 'glow');
+      if (sunGlow) mix(sunGlow.material.color, 'glow');
+      mix(windowMat.emissive, 'window');
+      windowMat.emissiveIntensity = a.windowI + (b.windowI - a.windowI) * t;
+      starMat.opacity = clamp((p - 0.6) * 2.5, 0, 1);
+      // the sun goes down and the shadows get long
+      sun.position.set(-260 + p * 160, 950 - p * 560, 700);
+      sunDisc.position.set(400 + p * 40, 560 - p * 380, -1500);
+      if (sunGlow) sunGlow.position.set(400 + p * 40, 560 - p * 380, -1510);
+    }
+
+    var lastNow = 0, kick = 0, overT = 0, deadAngle = 0, blinkAt = 2500;
+    var ph = { p: 0 };
+
+    // game may be null (nothing is running). opts: { shake: { x, y } }
     world.update = function (game, now, opts) {
       now = now || 0;
+      var dt = clamp((now - lastNow) / 1000, 0, 0.1);
+      lastNow = now;
       var dist = game ? game.distance : now * 0.07;
-      var i, gh = game && game.ghost;
+      var gh = game && game.ghost;
+      var state = game ? game.state : 'ready';
+      var i;
+
+      // the hour follows the score
+      var target = game ? clamp(game.score / 60, 0, 1) : 0;
+      ph.p += (target - ph.p) * Math.min(1, dt * 1.2);
+      world.phase = ph.p;
+      applyMoment(ph.p);
 
       // walls
       var live = new Set(game ? game.walls : []);
@@ -448,59 +722,87 @@
             var st = entry.pickups.star;
             st.visible = !wall.star.taken;
             st.position.set(cx, py + Math.sin(now / 300 + cx * 0.02) * 4, 0);
-            st.rotation.y = now / 420;
+            st.userData.spin.rotation.y = now / 420;
+            st.userData.spin.rotation.z = Math.sin(now / 500) * 0.18;
+            if (st.userData.halo) st.userData.halo.material.opacity = 0.45 + Math.sin(now / 220) * 0.18;
           }
           if (entry.pickups.shield) {
             var sh = entry.pickups.shield;
             sh.visible = !wall.shield.taken;
             sh.position.set(cx, py + Math.sin(now / 260) * 4, 0);
-            sh.rotation.y = now / 600;
-            if (sh.userData.core) sh.userData.core.rotation.x = now / 350;
+            sh.userData.core.rotation.x = now / 350;
+            sh.userData.core.rotation.y = now / 270;
+            sh.userData.ring.rotation.y = now / 600;
+            sh.userData.ring2.rotation.z = now / 450;
           }
         });
       }
 
-      // ground and parallax things scroll with the distance run
+      // ground and everything that scrolls with the distance run
       if (groundTop) groundTop.offset.x = dist / 128;
       if (groundFront) groundFront.offset.x = dist / 128;
       for (i = 0; i < parallax.length; i++) parallax[i].obj.position.x = parallax[i].placeAt(dist);
-      if (twinkle) twinkle.opacity = 0.7 + Math.sin(now / 500) * 0.25;
+      for (i = 0; i < animators.length; i++) animators[i](now, ph);
+      var speedK = game ? clamp((game.speed - 190) / 130, 0, 1) : 0;
+      streaks.forEach(function (s) {
+        s.mesh.position.x = 600 - wrap(dist * s.k + s.base * 3, 1000) + 100;
+        s.mesh.material.opacity = 0.22 * speedK * (state === 'playing' ? 1 : 0.3);
+      });
 
-      // the character
+      // the bird
       var cxh, cyh, w = hero.width, h = hero.height;
-      var state = game ? game.state : 'ready';
       if (gh) {
         cxh = gh.x + gh.w / 2;
         cyh = H - (gh.y + gh.h / 2);
         w = gh.w; h = gh.h;
       } else {
-        cxh = 110 + 17;
-        cyh = H - 215; // above the menu entries of the start screen
+        cxh = 135;
+        cyh = H - 215;
       }
       if (state === 'ready') cyh += Math.sin(now / 260) * 5;
       var s = Math.min(w / hero.width, h / hero.height);
-      hero.group.scale.setScalar(s);
-      hero.group.position.set(cxh, cyh, 0);
       var vy = gh ? gh.vy : 0;
-      hero.group.rotation.z = state === 'ready' ? 0 : -clamp(vy / 900, -0.4, 0.7);
+      var squash = state === 'playing' ? clamp(-vy / 2200, -0.1, 0.12) : 0; // stretches when rising
+      hero.group.scale.set(s * (1 - squash * 0.6), s * (1 + squash), s);
+      hero.group.position.set(cxh, cyh, 0);
+      var tilt = state === 'ready' ? 0 : -clamp(vy / 900, -0.4, 0.7);
+      if (state === 'over') { deadAngle += (-1.15 - deadAngle) * Math.min(1, dt * 5); tilt = deadAngle; } else { deadAngle = 0; }
+      hero.group.rotation.z = tilt;
       hero.group.visible = !(game && game.blinkHidden && game.blinkHidden());
-      var flap = state === 'playing' ? Math.sin(now / 80) : Math.sin(now / 240) * 0.5;
-      hero.wings.forEach(function (wg) { wg.pivot.rotation.x = wg.side * (0.15 + flap * 0.65); });
-      hero.tails.forEach(function (t, k) { t.rotation.x = Math.sin(now / 200 + k) * 0.25; });
+      // wings beat fast on a flap, slowly when gliding, and fold when the round is over
+      var rising = state === 'playing' && vy < -80;
+      var beat = state === 'over' ? 0 : Math.sin(now / (rising ? 55 : 120)) * (rising ? 1 : 0.45);
+      hero.wings.forEach(function (wg) {
+        wg.pivot.rotation.z = state === 'over' ? -1.3 : -0.35 + beat * 0.85;
+        wg.pivot.rotation.y = wg.side === 1 ? -0.12 : 0.12;
+      });
+      hero.tail.rotation.z = Math.sin(now / 160) * 0.12 - clamp(vy / 3000, -0.15, 0.2);
+      // blink now and then; squint when the round is over
+      var blink = (now > blinkAt && now < blinkAt + 120) ? 0.1 : (state === 'over' ? 0.25 : 1);
+      if (now > blinkAt + 120) blinkAt = now + 1800 + (Math.floor(now) % 2200);
+      hero.eyes.forEach(function (e) { e.scale.y = blink; });
       if (heroGlow) heroGlow.position.set(cxh, cyh, 0);
-      glowLight.position.set(cxh, cyh, 60);
+      heroLight.position.set(cxh + 20, cyh + 30, 90);
       var hasShield = !!(game && game.shield);
       aura.visible = hasShield;
       if (hasShield) {
-        var ar = Math.max(w, h) * 0.78 + Math.sin(now / 180) * 2;
+        var ar = Math.max(w, h) * 0.8 + Math.sin(now / 180) * 2;
         aura.scale.setScalar(ar);
         aura.position.set(cxh, cyh, 0);
       }
 
-      // camera: a little sway, plus the shake of a crash
+      // camera: gentle sway, follows the bird a little, kicks on a flap, closes in when the round is over
+      if (state === 'playing' && vy < -380) kick = 1;
+      kick *= Math.exp(-dt * 7);
+      overT += ((state === 'over' ? 1 : 0) - overT) * Math.min(1, dt * 1.6);
+      var follow = clamp((cyh - AIM.y) * 0.1, -30, 30);
       var sx = opts && opts.shake ? opts.shake.x : 0, sy = opts && opts.shake ? opts.shake.y : 0;
-      camera.position.set(camBase.x + Math.sin(now / 2300) * 6 + sx, camBase.y + Math.sin(now / 1900) * 3 + sy, camBase.z);
-      camera.lookAt(camTarget.x + sx * 0.5, camTarget.y + sy * 0.5, camTarget.z);
+      camera.fov = 40 + kick * 1.6 - overT * 3;
+      camera.updateProjectionMatrix();
+      camera.position.set(CAM.x + Math.sin(now / 2300) * 6 + sx - overT * 25, CAM.y + Math.sin(now / 1900) * 3 + follow * 0.6 + sy - overT * 10, CAM.z - overT * 70);
+      camera.lookAt(AIM.x + sx * 0.5 + overT * (cxh - AIM.x) * 0.25, AIM.y + follow + sy * 0.5 + overT * (cyh - AIM.y) * 0.25, AIM.z);
+      camera.rotation.z += -tilt * 0.015;
+      sky.position.copy(camera.position);
       computeTransform();
     };
 
@@ -512,6 +814,10 @@
     return world;
   }
 
+  function phongLike(T, color) {
+    return new T.MeshStandardMaterial({ color: color, roughness: 1, metalness: 0 });
+  }
+
   // ---------------------------------------------------------------- the page renderer
 
   // Wraps a WebGL canvas. Returns null when this browser cannot make a WebGL context.
@@ -521,8 +827,12 @@
       renderer = new T.WebGLRenderer({ canvas: canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
     } catch (e) { return null; }
     if (!renderer || !renderer.getContext || !renderer.getContext()) return null;
-    var worlds = {};
-    var last = null;
+    var touch = typeof window !== 'undefined' && ('ontouchstart' in window || (window.navigator && window.navigator.maxTouchPoints > 0));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = T.PCFSoftShadowMap;
+    renderer.toneMapping = T.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
+    var world = null;
     var size = { w: 0, h: 0 };
 
     function fit() {
@@ -530,27 +840,24 @@
       if (!w || !h || (w === size.w && h === size.h)) return;
       size.w = w;
       size.h = h;
-      renderer.setPixelRatio(Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, 1.75));
+      renderer.setPixelRatio(Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, touch ? 1.6 : 2));
       renderer.setSize(w, h, false);
     }
 
     return {
       renderer: renderer,
-      // game may be null for the start screen.
-      render: function (version, game, now, opts) {
-        var v = version === 'acciaieria' ? 'acciaieria' : 'kiro';
-        var world = worlds[v] || (worlds[v] = createWorld(T, v, cfg));
-        if (last && last !== world) last.update(null, now); // an unused scene drops its walls
+      // game may be null.
+      render: function (game, now, opts) {
+        if (!world) world = createWorld(T, cfg, { shadowSize: touch ? 1024 : 2048 });
         world.update(game, now, opts);
         fit();
         renderer.render(world.scene, world.camera);
-        last = world;
       },
-      transform: function () { return last ? last.transform : [1, 0, 0, 1, 0, 0]; }
+      transform: function () { return world ? world.transform : [1, 0, 0, 1, 0, 0]; }
     };
   }
 
-  var api = { createWorld: createWorld, createRenderer: createRenderer, THEMES: THEMES };
+  var api = { createWorld: createWorld, createRenderer: createRenderer, MOMENTS: MOMENTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FlappyRender3d = api;
 })(typeof window !== 'undefined' ? window : this);

@@ -296,6 +296,7 @@
       deco = {
         hover: ex.hover,
         button: Fx.button,
+        has3d: !!ex.has3d,
         backdrop: function (cx, c) {
           Fx.nightBackdrop(cx, c, now * 0.04, now);
           if (images && images.ghost) {
@@ -311,7 +312,7 @@
       return;
     }
     var begun = pretty && ex.fx.begin(ctx);
-    if (ctl.version === 'acciaieria') {
+    if (ctl.version === 'acciaieria' || ctl.version === 'acciaieria3d') {
       Theme.drawAcciaieria(ctx, ctl.game, assets, { now: now, ghosty: images && images.ghost, masks: Masks, look: pretty ? Fx : null });
     } else {
       drawFrame(ctx, ctl.game, images, pretty ? { now: now } : undefined);
@@ -343,12 +344,8 @@
   function renderOverlay3d(ctx, ctl, now, ex) {
     var c = Game.CONFIG;
     var cx = c.WIDTH / 2;
-    var deco = { hover: ex.hover, button: Fx.button, transparent: true, view: ctl.view };
+    var deco = { hover: ex.hover, button: Fx.button };
     ctx.clearRect(0, 0, c.WIDTH, c.HEIGHT);
-    if (ctl.screen === 'start') {
-      Menu.drawStartMenu(ctx, null, c, deco);
-      return;
-    }
     var game = ctl.game;
     if (game.state === 'over') {
       ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
@@ -401,17 +398,13 @@
     img.src = ASSETS.ghost;
     img.onload = function () { images.ghost = img; };
     var assets = Theme.createAssets(Theme.browserLoader);
-    // 3D is used when this browser can draw it; the person can switch back to the flat picture in the start menu.
+    // The 3D version is offered when this browser can draw it.
     var stage = document.getElementById('stage');
     var view3d = document.getElementById('view3d');
     var r3d = null;
     try {
       if (root.THREE && root.FlappyRender3d && view3d) r3d = root.FlappyRender3d.createRenderer(root.THREE, view3d, Game.CONFIG);
     } catch (e) { r3d = null; }
-    var storage = null;
-    try { storage = root.localStorage; } catch (e) { storage = null; }
-    var savedView = null;
-    try { savedView = storage && storage.getItem('flappy-kiro.view'); } catch (e) { savedView = null; }
     var jump = new Audio(ASSETS.jump);
     var gameOver = new Audio(ASSETS.gameOver);
 
@@ -432,7 +425,6 @@
       masks: Masks,
       shields: true,
       has3d: !!r3d,
-      view: savedView,
       play: function (name) { playSound(name === 'jump' ? jump : gameOver); }
     });
 
@@ -456,10 +448,6 @@
       music.unlock();
       var p = canvasPoint(e);
       var result = pointerPress(ctl, p.x, p.y, performance.now());
-      if (ctl.view && ctl.view !== savedView) {
-        savedView = ctl.view;
-        try { storage && storage.setItem('flappy-kiro.view', savedView); } catch (err) { /* ignore */ }
-      }
       if (result === 'restart') fx.clear();
       if (result === 'flap' || result === 'start' || result === 'restart') fx.flap(ctl.game.ghost);
     });
@@ -518,14 +506,14 @@
       track.state = st;
       fx.update(dt, ctl.screen === 'game' && !ctl.menuOpen ? ctl.game : null);
       music.tick(musicWanted(ctl));
-      var use3d = !!r3d && ctl.view === '3d';
+      var use3d = !!r3d && ctl.version === 'acciaieria3d';
       if (stage) stage.className = use3d ? 'mode3d' : '';
       if (use3d) {
         var sm = fx.shakeLeft > 0 ? fx.shakeMag * (fx.shakeLeft / 0.5) : 0;
-        r3d.render(ctl.version || 'kiro', ctl.game, now, { shake: { x: (Math.random() - 0.5) * 2 * sm, y: (Math.random() - 0.5) * 2 * sm } });
+        r3d.render(ctl.game, now, { shake: { x: (Math.random() - 0.5) * 2 * sm, y: (Math.random() - 0.5) * 2 * sm } });
         renderOverlay3d(ctx, ctl, now, { fx: fx, hover: hover, result: track.result, transform: r3d.transform() });
       } else {
-        render(ctx, ctl, assets, images, now, { fx: fx, hover: hover, result: track.result });
+        render(ctx, ctl, assets, images, now, { fx: fx, hover: hover, result: track.result, has3d: !!r3d });
       }
       requestAnimationFrame(loop);
     }

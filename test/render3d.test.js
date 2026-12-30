@@ -43,19 +43,20 @@ function proxyCtx() {
   return { ctx, texts };
 }
 
-test('3D1 both scenes build and show one set of meshes for every wall of the round', () => {
-  for (const version of ['kiro', 'acciaieria']) {
-    const world = R3D.createWorld(THREE, version, C);
-    const game = newGame({ looks: C.LOOKS, pickRandom: () => 0.5 });
+test('3D1 the scene shows one set of meshes for every wall of the round, in each wall look', () => {
+  for (const look of C.LOOKS) {
+    const world = R3D.createWorld(THREE, C);
+    const game = newGame({ looks: [look], pickRandom: () => 0.5 });
     play(game, 30);
     world.update(game, 1000, {});
-    assert.strictEqual(world.walls.size, game.walls.length, version);
+    assert.strictEqual(world.walls.size, game.walls.length, look);
+    assert.ok(game.walls.every((w) => w.look === look));
     assert.strictEqual(world.hero.group.parent, world.scene);
   }
 });
 
 test('3D2 the character sits where the game puts Ghosty, with y turned upwards', () => {
-  const world = R3D.createWorld(THREE, 'kiro', C);
+  const world = R3D.createWorld(THREE, C);
   const game = newGame();
   play(game, 20);
   world.update(game, 1000, {});
@@ -66,7 +67,7 @@ test('3D2 the character sits where the game puts Ghosty, with y turned upwards',
 });
 
 test('3D3 walls follow the game and the ones that are gone are removed', () => {
-  const world = R3D.createWorld(THREE, 'kiro', C);
+  const world = R3D.createWorld(THREE, C);
   const game = newGame();
   play(game, 10);
   world.update(game, 0, {});
@@ -82,7 +83,7 @@ test('3D3 walls follow the game and the ones that are gone are removed', () => {
 });
 
 test('3D4 a taken star disappears and a shield item shows until it is picked', () => {
-  const world = R3D.createWorld(THREE, 'acciaieria', C);
+  const world = R3D.createWorld(THREE, C);
   const game = newGame({ stars: true, pickRandom: () => 0, shields: true, shieldRandom: () => 0 });
   play(game, 5);
   world.update(game, 0, {});
@@ -93,7 +94,7 @@ test('3D4 a taken star disappears and a shield item shows until it is picked', (
   world.update(game, 16, {});
   assert.strictEqual(star.visible, false);
 
-  const w2 = R3D.createWorld(THREE, 'kiro', C);
+  const w2 = R3D.createWorld(THREE, C);
   const g2 = newGame({ shields: true, shieldRandom: () => 0 });
   play(g2, 5);
   w2.update(g2, 0, {});
@@ -105,7 +106,7 @@ test('3D4 a taken star disappears and a shield item shows until it is picked', (
 });
 
 test('3D5 the bubble shows while Ghosty holds a shield, and he blinks after a hit', () => {
-  const world = R3D.createWorld(THREE, 'kiro', C);
+  const world = R3D.createWorld(THREE, C);
   const game = newGame();
   play(game, 5);
   world.update(game, 0, {});
@@ -124,7 +125,7 @@ test('3D5 the bubble shows while Ghosty holds a shield, and he blinks after a hi
 });
 
 test('3D6 the start screen shows the scene with no round, and the camera shake moves the camera', () => {
-  const world = R3D.createWorld(THREE, 'kiro', C);
+  const world = R3D.createWorld(THREE, C);
   assert.doesNotThrow(() => world.update(null, 500, {}));
   assert.strictEqual(world.walls.size, 0);
   world.update(null, 500, {});
@@ -134,7 +135,7 @@ test('3D6 the start screen shows the scene with no round, and the camera shake m
 });
 
 test('3D7 the play plane lands on the picture, so 2D effects line up with the scene', () => {
-  const world = R3D.createWorld(THREE, 'kiro', C);
+  const world = R3D.createWorld(THREE, C);
   world.update(null, 0, {});
   const [a, b, c, d, e, f] = world.transform;
   const at = (x, y) => ({ x: a * x + c * y + e, y: b * x + d * y + f });
@@ -152,31 +153,30 @@ test('3D8 a renderer is only made when WebGL works; without it null comes back',
   assert.strictEqual(R3D.createRenderer(NoCtx, {}, C), null);
 });
 
-test('3D9 the start menu offers the picture switch only where 3D works, and the switch changes the view', () => {
+test('3D9 the start menu has the two flat versions, and a third in 3D only where 3D works', () => {
   const without = Menu.createController({ Game });
   assert.deepStrictEqual(without.items().map((i) => i.id), ['kiro', 'acciaieria']);
-  assert.strictEqual(without.view, null);
-  const ctl = Menu.createController({ Game, has3d: true });
-  assert.deepStrictEqual(ctl.items().map((i) => i.id), ['kiro', 'acciaieria', 'view']);
-  assert.strictEqual(ctl.view, '3d');
-  const it = ctl.items().find((i) => i.id === 'view');
-  assert.strictEqual(ctl.click(it.x + 5, it.y + 5), 'view');
-  assert.strictEqual(ctl.view, '2d');
-  assert.strictEqual(ctl.screen, 'start', 'the switch does not start a round');
-  assert.strictEqual(ctl.items().find((i) => i.id === 'view').label, 'View: 2D');
-  const saved = Menu.createController({ Game, has3d: true, view: '2d' });
-  assert.strictEqual(saved.view, '2d');
+  const ctl = Menu.createController({ Game, has3d: true, random: () => 0.5 });
+  assert.deepStrictEqual(ctl.items().map((i) => i.id), ['kiro', 'acciaieria', 'acciaieria3d']);
+  assert.strictEqual(ctl.items()[2].label, 'Acciaieria 3D');
+  const it = ctl.items().find((i) => i.id === 'acciaieria3d');
+  assert.strictEqual(ctl.click(it.x + 5, it.y + 5), 'acciaieria3d');
+  assert.strictEqual(ctl.screen, 'game');
+  assert.strictEqual(ctl.version, 'acciaieria3d');
+  assert.strictEqual(ctl.game.maxLives, 3, 'the 3D version plays by the rules of Acciaieria');
+  assert.ok(ctl.game.walls.every((w) => w.look), 'with wall looks');
+  const flat = Menu.createController({ Game, has3d: true, random: () => 0.5 });
+  const k = flat.items().find((i) => i.id === 'kiro');
+  flat.click(k.x + 5, k.y + 5);
+  assert.strictEqual(flat.game.maxLives, 1, 'Kiro is unchanged');
 });
 
 test('3D10 the flat layer over the scene draws the menu, the score and the game over texts', () => {
   const fx = Fx.createFx();
   const ctl = Menu.createController({ Game, has3d: true, random: () => 0.5 });
+  const three = ctl.items().find((i) => i.id === 'acciaieria3d');
+  ctl.click(three.x + 5, three.y + 5);
   let s = proxyCtx();
-  main.renderOverlay3d(s.ctx, ctl, 0, { fx, hover: null });
-  assert.ok(s.texts.includes('Kiro') && s.texts.includes('Acciaieria') && s.texts.includes('View: 3D'));
-  const kiro = ctl.items().find((i) => i.id === 'kiro');
-  ctl.click(kiro.x + 5, kiro.y + 5);
-  s = proxyCtx();
   main.renderOverlay3d(s.ctx, ctl, 0, { fx, hover: null });
   assert.ok(s.texts.some((t) => t.includes('start')), 'the start prompt');
   ctl.key('Space', 0);
@@ -200,4 +200,54 @@ test('3D11 the page loads the 3D library from the repo and has both layers', () 
   assert.ok(html.indexOf('src/render3d.js') < html.indexOf('src/main.js'));
   assert.ok(fs.existsSync(path.join(root, 'vendor', 'three.min.js')));
   assert.ok(fs.existsSync(path.join(root, 'vendor', 'three.LICENSE')));
+});
+
+test('3D12 the day goes by with the score: noon, sunset, dusk', () => {
+  const world = R3D.createWorld(THREE, C);
+  const game = newGame();
+  play(game, 5);
+  world.update(game, 0, {});
+  const noon = world.scene.fog.color.getHex();
+  assert.strictEqual(world.phase, 0);
+  game.score = 60;
+  for (let i = 1; i <= 400; i++) world.update(game, i * 16, {});
+  assert.ok(world.phase > 0.95, 'the hour followed the score');
+  assert.notStrictEqual(world.scene.fog.color.getHex(), noon);
+  game.score = 0;
+  for (let i = 401; i <= 900; i++) world.update(game, i * 16, {});
+  assert.ok(world.phase < 0.05, 'a new round starts at noon again');
+});
+
+test('3D13 shadows: the sun casts them and walls, bushes and the bird take part', () => {
+  const world = R3D.createWorld(THREE, C, { shadowSize: 512 });
+  const game = newGame({ looks: C.LOOKS, pickRandom: () => 0.5 });
+  play(game, 20);
+  world.update(game, 0, {});
+  let sun = null;
+  world.scene.traverse((o) => { if (o.isDirectionalLight && o.castShadow) sun = o; });
+  assert.ok(sun, 'a sun with shadows');
+  assert.strictEqual(sun.shadow.mapSize.x, 512);
+  const entry = world.walls.get(game.walls[0]);
+  let casters = 0;
+  entry.group.traverse((o) => { if (o.isMesh && o.castShadow && o.receiveShadow) casters++; });
+  assert.ok(casters > 3, 'wall parts throw and catch shadows');
+  let heroCasts = 0;
+  world.hero.group.traverse((o) => { if (o.isMesh && o.castShadow) heroCasts++; });
+  assert.ok(heroCasts > 5);
+  const noShadows = R3D.createWorld(THREE, C, { shadowSize: 0 });
+  let any = false;
+  noShadows.scene.traverse((o) => { if (o.isDirectionalLight && o.castShadow) any = true; });
+  assert.strictEqual(any, false, 'shadows can be turned off for weak devices');
+});
+
+test('3D14 the bird falls into a limp pose when the round is over and blinks its eyes', () => {
+  const world = R3D.createWorld(THREE, C);
+  const game = newGame();
+  play(game, 10);
+  world.update(game, 0, {});
+  const up = world.hero.group.rotation.z;
+  game.state = 'over';
+  for (let i = 1; i < 60; i++) world.update(game, i * 16, {});
+  assert.ok(world.hero.group.rotation.z < up - 0.5, 'nose down');
+  assert.ok(world.hero.eyes.every((e) => e.scale.y < 0.5), 'squinting');
 });
