@@ -328,6 +328,71 @@
     if (ctl.menuVisible()) Menu.drawGameMenu(ctx, ctl.items(), ctl.game.state === 'over', deco || undefined);
   }
 
+  function drawHeart(ctx, x, y, s) {
+    ctx.beginPath();
+    ctx.moveTo(x, y + s * 0.3);
+    ctx.bezierCurveTo(x, y, x - s * 0.5, y, x - s * 0.5, y + s * 0.3);
+    ctx.bezierCurveTo(x - s * 0.5, y + s * 0.6, x, y + s * 0.8, x, y + s);
+    ctx.bezierCurveTo(x, y + s * 0.8, x + s * 0.5, y + s * 0.6, x + s * 0.5, y + s * 0.3);
+    ctx.bezierCurveTo(x + s * 0.5, y, x, y, x, y + s * 0.3);
+    ctx.fill();
+  }
+
+  // The flat layer on top of the 3D scene: score, hearts, texts, effects and menus. render3d.js draws the scene below it.
+  // ex: { fx, hover, result, transform } where transform puts game pixels on the scene (render3d's transform()).
+  function renderOverlay3d(ctx, ctl, now, ex) {
+    var c = Game.CONFIG;
+    var cx = c.WIDTH / 2;
+    var deco = { hover: ex.hover, button: Fx.button, transparent: true, view: ctl.view };
+    ctx.clearRect(0, 0, c.WIDTH, c.HEIGHT);
+    if (ctl.screen === 'start') {
+      Menu.drawStartMenu(ctx, null, c, deco);
+      return;
+    }
+    var game = ctl.game;
+    if (game.state === 'over') {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+      ctx.fillRect(0, 0, c.WIDTH, c.HEIGHT);
+    }
+    var m = ex.transform || [1, 0, 0, 1, 0, 0];
+    ctx.save();
+    ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    ex.fx.drawParticles(ctx);
+    ctx.restore();
+    ex.fx.drawFlash(ctx, c);
+    Fx.vignette(ctx, c);
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+    ctx.shadowBlur = 8;
+    ctx.shadowOffsetY = 2;
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    if (game.maxLives > 1) {
+      for (var i = 0; i < game.maxLives; i++) {
+        ctx.fillStyle = i < game.lives ? '#ff4d5e' : 'rgba(255, 77, 94, 0.22)';
+        drawHeart(ctx, 26 + i * 30, 14, 24);
+      }
+      ctx.fillStyle = '#ffffff';
+    }
+    if (game.state === 'playing') {
+      ctx.font = 'bold 56px sans-serif';
+      ctx.fillText(String(game.score), cx, 80);
+    } else if (game.state === 'ready') {
+      ctx.font = 'bold 24px sans-serif';
+      ctx.fillText('Tap or press space to start', cx, c.HEIGHT / 2 + 100);
+    } else if (game.state === 'over') {
+      ctx.font = 'bold 48px sans-serif';
+      ctx.fillText('game over', cx, c.HEIGHT / 2 - 70);
+      ctx.font = 'bold 32px sans-serif';
+      ctx.fillText('Score: ' + game.score, cx, c.HEIGHT / 2 + 30);
+      ctx.font = '16px sans-serif';
+      ctx.fillText('Tap or press space to play again', cx, c.HEIGHT / 2 + 82);
+    }
+    ctx.restore();
+    if (ex.result && game.state === 'over') drawResult(ctx, ex.result);
+    if (ctl.screen === 'game' && !ctl.menuVisible()) drawPause(ctx);
+    if (ctl.menuVisible()) Menu.drawGameMenu(ctx, ctl.items(), game.state === 'over', deco);
+  }
   function start() {
     var canvas = document.getElementById('game');
     var ctx = canvas.getContext('2d');
@@ -336,6 +401,17 @@
     img.src = ASSETS.ghost;
     img.onload = function () { images.ghost = img; };
     var assets = Theme.createAssets(Theme.browserLoader);
+    // 3D is used when this browser can draw it; the person can switch back to the flat picture in the start menu.
+    var stage = document.getElementById('stage');
+    var view3d = document.getElementById('view3d');
+    var r3d = null;
+    try {
+      if (root.THREE && root.FlappyRender3d && view3d) r3d = root.FlappyRender3d.createRenderer(root.THREE, view3d, Game.CONFIG);
+    } catch (e) { r3d = null; }
+    var storage = null;
+    try { storage = root.localStorage; } catch (e) { storage = null; }
+    var savedView = null;
+    try { savedView = storage && storage.getItem('flappy-kiro.view'); } catch (e) { savedView = null; }
     var jump = new Audio(ASSETS.jump);
     var gameOver = new Audio(ASSETS.gameOver);
 
@@ -355,6 +431,8 @@
       Game: Game,
       masks: Masks,
       shields: true,
+      has3d: !!r3d,
+      view: savedView,
       play: function (name) { playSound(name === 'jump' ? jump : gameOver); }
     });
 
@@ -378,6 +456,10 @@
       music.unlock();
       var p = canvasPoint(e);
       var result = pointerPress(ctl, p.x, p.y, performance.now());
+      if (ctl.view && ctl.view !== savedView) {
+        savedView = ctl.view;
+        try { storage && storage.setItem('flappy-kiro.view', savedView); } catch (err) { /* ignore */ }
+      }
       if (result === 'restart') fx.clear();
       if (result === 'flap' || result === 'start' || result === 'restart') fx.flap(ctl.game.ghost);
     });
@@ -436,13 +518,21 @@
       track.state = st;
       fx.update(dt, ctl.screen === 'game' && !ctl.menuOpen ? ctl.game : null);
       music.tick(musicWanted(ctl));
-      render(ctx, ctl, assets, images, now, { fx: fx, hover: hover, result: track.result });
+      var use3d = !!r3d && ctl.view === '3d';
+      if (stage) stage.className = use3d ? 'mode3d' : '';
+      if (use3d) {
+        var sm = fx.shakeLeft > 0 ? fx.shakeMag * (fx.shakeLeft / 0.5) : 0;
+        r3d.render(ctl.version || 'kiro', ctl.game, now, { shake: { x: (Math.random() - 0.5) * 2 * sm, y: (Math.random() - 0.5) * 2 * sm } });
+        renderOverlay3d(ctx, ctl, now, { fx: fx, hover: hover, result: track.result, transform: r3d.transform() });
+      } else {
+        render(ctx, ctl, assets, images, now, { fx: fx, hover: hover, result: track.result });
+      }
       requestAnimationFrame(loop);
     }
     requestAnimationFrame(loop);
   }
 
-  var api = { drawFrame: drawFrame, playSound: playSound, render: render, pointerPress: pointerPress, PAUSE: PAUSE, start: start, ASSETS: ASSETS, TUNE: TUNE, SFX: SFX, musicWanted: musicWanted, createMusic: createMusic };
+  var api = { drawFrame: drawFrame, playSound: playSound, render: render, renderOverlay3d: renderOverlay3d, pointerPress: pointerPress, PAUSE: PAUSE, start: start, ASSETS: ASSETS, TUNE: TUNE, SFX: SFX, musicWanted: musicWanted, createMusic: createMusic };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document !== 'undefined' && document.getElementById('game')) start();
 })(typeof window !== 'undefined' ? window : this);

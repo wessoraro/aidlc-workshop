@@ -27,8 +27,11 @@
     });
   }
 
-  function startItems() {
-    return build([{ id: 'kiro', label: 'Kiro' }, { id: 'acciaieria', label: 'Acciaieria' }], LAYOUT.START_Y);
+  // view: '3d' or '2d' adds a third entry that switches the picture; null or missing leaves it out (no 3D on this device).
+  function startItems(view) {
+    var entries = [{ id: 'kiro', label: 'Kiro' }, { id: 'acciaieria', label: 'Acciaieria' }];
+    if (view) entries.push({ id: 'view', label: view === '3d' ? 'View: 3D' : 'View: 2D' });
+    return build(entries, LAYOUT.START_Y);
   }
 
   // The same menu in a round and on the game over screen; Resume only while a round can go on.
@@ -62,7 +65,11 @@
   }
 
   function drawStartMenu(ctx, assets, c, deco) {
-    ctx.fillStyle = '#1b1b2f';
+    if (deco && deco.transparent) { // a 3D scene is behind: only darken it a little so the text reads well
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+    } else {
+      ctx.fillStyle = '#1b1b2f';
+    }
     ctx.fillRect(0, 0, c.WIDTH, c.HEIGHT);
     if (deco && deco.backdrop) deco.backdrop(ctx, c);
     ctx.fillStyle = '#ffffff';
@@ -73,7 +80,7 @@
     ctx.textAlign = 'center';
     ctx.font = 'bold 24px sans-serif';
     ctx.fillText('Choose a version', c.WIDTH / 2, LAYOUT.START_Y - 24);
-    drawItems(ctx, startItems(), deco);
+    drawItems(ctx, startItems(deco && deco.view), deco);
   }
 
   function drawGameMenu(ctx, items, over, deco) {
@@ -88,12 +95,14 @@
     drawItems(ctx, items, deco);
   }
 
-  // deps: { Game (the game.js module), random, masks, shields (true to put shields in the walls), play(name) } where play is called with
+  // deps: { Game (the game.js module), random, masks, shields (true to put shields in the walls), has3d, view, play(name) } where play is called with
   // 'jump' or 'over' only while the sound is on.
   function createController(deps) {
     var Game = deps.Game;
     var c = Game.CONFIG;
     var ctl = { screen: 'start', version: null, game: null, menuOpen: false, sound: true };
+    // The picture: '3d' or '2d' when this device can show 3D (deps.has3d), otherwise null and no choice is shown.
+    ctl.view = deps.has3d ? (deps.view === '2d' ? '2d' : '3d') : null;
 
     function newGame(version) {
       var random = deps.random || Math.random;
@@ -116,7 +125,7 @@
     };
 
     ctl.items = function () {
-      if (ctl.screen === 'start') return startItems();
+      if (ctl.screen === 'start') return startItems(ctl.view);
       return gameItems(ctl.game.state === 'over', ctl.sound);
     };
 
@@ -124,7 +133,9 @@
       if (ctl.screen === 'game' && !ctl.menuVisible()) return null;
       var id = hit(ctl.items(), x, y);
       if (!id) return null;
-      if (ctl.screen === 'start') {
+      if (ctl.screen === 'start' && id === 'view') {
+        ctl.view = ctl.view === '3d' ? '2d' : '3d';
+      } else if (ctl.screen === 'start') {
         ctl.version = id;
         ctl.game = newGame(id);
         ctl.screen = 'game';
